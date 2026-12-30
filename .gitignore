@@ -1,0 +1,20 @@
+# Build outputs
+/bin/
+/dist/
+*.exe
+*.out
+
+# Frontend dependencies & build artifacts (keep .keep so go:embed compiles before npm build)
+web/node_modules/
+web/dist/*
+!web/dist/.keep
+
+# Local env, IDE & OS files
+.env
+.env.*
+.DS_Store
+*.log
+*.test
+coverage.*
+.vscode/
+.idea/

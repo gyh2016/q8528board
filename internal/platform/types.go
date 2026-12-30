@@ -1,0 +1,71 @@
+package platform
+
+import "context"
+
+// TelemetrySnapshot represents a single point-in-time hardware reading.
+// Nullable pointer fields distinguish "sensor unavailable" (null) from 0.
+type TelemetrySnapshot struct {
+	TS           int64        `json:"ts"`
+	Temperatures Temperatures `json:"temperatures"`
+	Fan          FanTelemetry `json:"fan"`
+	CPU          CPUTelemetry `json:"cpu"`
+}
+
+// Temperatures holds all temperature channels in degrees Celsius.
+// HDDMax and NVMeMax are reserved for Phase 2 low-frequency disk polling.
+type Temperatures struct {
+	CPUPkg   *float64  `json:"cpu_pkg"`
+	CPUCores []float64 `json:"cpu_cores"`
+	CPUMax   *float64  `json:"cpu_max"`
+	Sys      *float64  `json:"sys"`
+	Case     *float64  `json:"case"`
+	HDDMax   *float64  `json:"hdd_max"`
+	NVMeMax  *float64  `json:"nvme_max"`
+}
+
+// FanTelemetry holds qnap8528 hwmon fan and PWM state (strictly read-only).
+type FanTelemetry struct {
+	RPM         *int     `json:"rpm"`
+	PWM         *int     `json:"pwm"`
+	PWMPercent  *float64 `json:"pwm_percent"`
+	PWMEnable   *int     `json:"pwm_enable"`
+	ControlMode string   `json:"control_mode"`
+	Fault       *bool    `json:"fault"`
+}
+
+// CPUTelemetry holds CPU thermal throttle counters.
+type CPUTelemetry struct {
+	PackageThrottleCount *int64 `json:"package_throttle_count"`
+}
+
+// SensorCapabilities reports dynamically probed hardware nodes.
+type SensorCapabilities struct {
+	CoretempDetected       bool `json:"coretemp_detected"`
+	Qnap8528HwmonDetected  bool `json:"qnap8528_hwmon_detected"`
+	FanFaultSupported      bool `json:"fan_fault_supported"`
+	PWMEnableSupported     bool `json:"pwm_enable_supported"`
+	ThrottleCountSupported bool `json:"throttle_count_supported"`
+}
+
+// HardwareProvider abstracts read-only sensor telemetry collection
+// so live sysfs and local mock implementations share one contract.
+type HardwareProvider interface {
+	Mode() string
+	ReadTelemetry(ctx context.Context) (TelemetrySnapshot, error)
+	ProbeCapabilities(ctx context.Context) SensorCapabilities
+}
+
+// ControlModeFromPWMEnable maps qnap8528 pwm1_enable values to semantic strings.
+func ControlModeFromPWMEnable(pwmEnable *int) string {
+	if pwmEnable == nil {
+		return "unknown"
+	}
+	switch *pwmEnable {
+	case 1:
+		return "host_script"
+	case 2:
+		return "ec_auto"
+	default:
+		return "unknown"
+	}
+}
