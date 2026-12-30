@@ -28,16 +28,13 @@ type Provider struct {
 	fanFault      bool
 }
 
-// NewProvider initializes the mock provider and prepares default fan.conf, backup, and log files if absent.
-func NewProvider(confPath, backupPath, logPath string) (*Provider, error) {
+// NewProvider initializes the mock provider and prepares default fan.conf and log files if absent.
+func NewProvider(confPath, logPath string) (*Provider, error) {
 	defaultCfg := fanconf.DefaultConfig()
 	if _, err := os.Stat(confPath); os.IsNotExist(err) {
 		raw := fanconf.FormatCanonical(defaultCfg)
 		if err := os.WriteFile(confPath, raw, 0o644); err != nil {
 			return nil, fmt.Errorf("create mock fan.conf: %w", err)
-		}
-		if backupPath != "" {
-			_ = os.WriteFile(backupPath, raw, 0o644)
 		}
 	}
 
@@ -136,8 +133,9 @@ func (p *Provider) checkReload() {
 	p.mu.Unlock()
 
 	p.appendLog(fmt.Sprintf("[RELOAD] fan.conf mtime changed (%d), validating...", mtime))
-	p.appendLog(fmt.Sprintf("[RELOAD] applied MODE=%s FIXED_PWM=%d MIN_PWM=%d MAX_PWM=%d CURVE_CPU_PKG=%s",
+	p.appendLog(fmt.Sprintf("[RELOAD] Loaded fan.conf: MODE=%s FIXED_PWM=%d MIN_PWM=%d MAX_PWM=%d CURVE_CPU_PKG=%s",
 		parsed.Mode, parsed.FixedPWM, parsed.MinPWM, parsed.MaxPWM, fanconf.FormatCurve(parsed.Curves.CPUPkg)))
+	p.appendLog("[INFO]   Synced fan.conf to /volume1/Backup/qnap8528/fan.conf")
 	if prevMode != parsed.Mode {
 		p.appendLog(fmt.Sprintf("[MODE]   switched %s -> %s (pwm1_enable=%d)", prevMode, parsed.Mode, p.pwmEnable))
 	}

@@ -138,16 +138,12 @@ func TestEvalCurveAndAll(t *testing.T) {
 	}
 }
 
-func TestStoreSavePreservesInodeAndSyncsBackup(t *testing.T) {
+func TestStoreSavePreservesInode(t *testing.T) {
 	dir := t.TempDir()
 	primary := filepath.Join(dir, "fan.conf")
-	backup := filepath.Join(dir, "fan.conf.backup")
 
 	initial := FormatCanonical(DefaultConfig())
 	if err := os.WriteFile(primary, initial, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(backup, initial, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -164,14 +160,13 @@ func TestStoreSavePreservesInodeAndSyncsBackup(t *testing.T) {
 	}
 
 	beforePrimaryIno := inodeOf(primary)
-	beforeBackupIno := inodeOf(backup)
 
-	store := NewStore(primary, backup)
+	store := NewStore(primary)
 	cfg, meta, err := store.Load()
 	if err != nil {
 		t.Fatalf("Load failed: %v", err)
 	}
-	if !meta.Writable || !meta.BackupMounted || !meta.BackupInSync {
+	if !meta.Writable {
 		t.Fatalf("unexpected meta: %+v", meta)
 	}
 
@@ -182,15 +177,12 @@ func TestStoreSavePreservesInodeAndSyncsBackup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Save failed: %v", err)
 	}
-	if !res.BackupSynced {
-		t.Fatalf("expected backup synced, got %+v", res)
+	if res.ExpectedReloadSec != cfg.Interval {
+		t.Fatalf("unexpected SaveResult: %+v", res)
 	}
 
 	if got := inodeOf(primary); got != beforePrimaryIno {
 		t.Fatalf("primary inode changed! before=%d after=%d", beforePrimaryIno, got)
-	}
-	if got := inodeOf(backup); got != beforeBackupIno {
-		t.Fatalf("backup inode changed! before=%d after=%d", beforeBackupIno, got)
 	}
 
 	// Verify re-read has no leftover bytes from previous longer file.
@@ -198,7 +190,7 @@ func TestStoreSavePreservesInodeAndSyncsBackup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reload failed: %v", err)
 	}
-	if reloaded.Mode != ModeEC || len(reloaded.Curves.CPUPkg) != 1 || !meta2.BackupInSync {
+	if reloaded.Mode != ModeEC || len(reloaded.Curves.CPUPkg) != 1 {
 		t.Fatalf("unexpected reloaded state: %+v meta=%+v", reloaded, meta2)
 	}
 
@@ -240,16 +232,12 @@ func TestCalibrationConversionAndRoundtrip(t *testing.T) {
 	}
 }
 
-func TestTesterSwitchesSpeedPreservesInodeBackupAndRestores(t *testing.T) {
+func TestTesterSwitchesSpeedPreservesInodeAndRestores(t *testing.T) {
 	dir := t.TempDir()
 	primary := filepath.Join(dir, "fan.conf")
-	backup := filepath.Join(dir, "fan.conf.backup")
 
 	origBytes := FormatCanonical(DefaultConfig())
 	if err := os.WriteFile(primary, origBytes, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(backup, origBytes, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -266,7 +254,7 @@ func TestTesterSwitchesSpeedPreservesInodeBackupAndRestores(t *testing.T) {
 	}
 	beforeIno := inodeOf(primary)
 
-	store := NewStore(primary, backup)
+	store := NewStore(primary)
 	tester := NewTester(store, nil)
 
 	// Start first test at 1464 RPM (-> PWM 130)
@@ -289,14 +277,10 @@ func TestTesterSwitchesSpeedPreservesInodeBackupAndRestores(t *testing.T) {
 		t.Fatalf("expected PWM 200, got %+v", st2)
 	}
 
-	// Primary must have MODE=fixed FIXED_PWM=200 while backup MUST remain untouched (MODE=auto)
+	// Primary must have MODE=fixed FIXED_PWM=200 and retain exact inode
 	curPrimary, _, err := store.Load()
 	if err != nil || curPrimary.Mode != ModeFixed || curPrimary.FixedPWM != 200 {
 		t.Fatalf("unexpected primary during test: %+v err=%v", curPrimary, err)
-	}
-	backupRaw, _ := os.ReadFile(backup)
-	if string(backupRaw) != string(origBytes) {
-		t.Fatalf("temporary test must NOT modify backup fan.conf")
 	}
 	if got := inodeOf(primary); got != beforeIno {
 		t.Fatalf("primary inode changed during test: before=%d after=%d", beforeIno, got)
@@ -321,7 +305,7 @@ func TestTesterTelemetryPhaseTransitions(t *testing.T) {
 	}
 
 	var phases []string
-	tester := NewTester(NewStore(primary, ""), func(st TestStatus) {
+	tester := NewTester(NewStore(primary), func(st TestStatus) {
 		phases = append(phases, st.Phase)
 	})
 	defer tester.Shutdown()

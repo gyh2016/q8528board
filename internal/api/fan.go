@@ -56,12 +56,11 @@ func (m *FanModule) Name() string {
 }
 
 func (m *FanModule) Status() ModuleStatus {
-	writable, backupMounted := m.store.Status()
+	writable := m.store.Status()
 	return ModuleStatus{
-		Enabled:       true,
-		Ready:         true,
-		Writable:      writable,
-		BackupMounted: backupMounted,
+		Enabled:  true,
+		Ready:    true,
+		Writable: writable,
 	}
 }
 
@@ -80,6 +79,7 @@ type fanConfigResponse struct {
 	Calibration fanconf.CalibrationInfo  `json:"calibration"`
 	RPMView     fanconf.FanConfigRPMView `json:"rpm_view"`
 	Test        fanconf.TestStatus       `json:"test"`
+	HostBackup  logtail.HostBackupStatus `json:"host_backup"`
 }
 
 type putFanConfigRequest struct {
@@ -95,8 +95,6 @@ type putFanConfigRequest struct {
 type putFanConfigResponse struct {
 	Saved             bool                     `json:"saved"`
 	Mtime             int64                    `json:"mtime"`
-	BackupSynced      bool                     `json:"backup_synced"`
-	BackupError       *string                  `json:"backup_error"`
 	ExpectedReloadSec int                      `json:"expected_reload_sec"`
 	LogCursor         int64                    `json:"log_cursor"`
 	AppliedConfig     fanconf.FanConfig        `json:"applied_config"`
@@ -127,6 +125,7 @@ func (m *FanModule) handleGetConfig(w http.ResponseWriter, _ *http.Request) {
 		Calibration: fanconf.GetCalibrationInfo(),
 		RPMView:     fanconf.ToRPMView(cfg),
 		Test:        m.tester.Status(),
+		HostBackup:  logtail.ReadLatestHostBackupStatus(m.logPath),
 	})
 }
 
@@ -201,25 +200,16 @@ func (m *FanModule) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var backupErr *string
-	if res.BackupError != "" {
-		msg := res.BackupError
-		backupErr = &msg
-	}
-
 	if m.hub != nil {
 		m.hub.Broadcast("fan_config_updated", map[string]any{
-			"mtime":         res.Mtime,
-			"mode":          cfgToSave.Mode,
-			"backup_synced": res.BackupSynced,
+			"mtime": res.Mtime,
+			"mode":  cfgToSave.Mode,
 		})
 	}
 
 	writeJSON(w, http.StatusOK, putFanConfigResponse{
 		Saved:             true,
 		Mtime:             res.Mtime,
-		BackupSynced:      res.BackupSynced,
-		BackupError:       backupErr,
 		ExpectedReloadSec: res.ExpectedReloadSec,
 		LogCursor:         logCursor,
 		AppliedConfig:     cfgToSave,

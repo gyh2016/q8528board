@@ -101,8 +101,20 @@ export interface FanConfig {
 export interface FanConfigMeta {
   mtime: number
   writable: boolean
-  backup_mounted: boolean
-  backup_in_sync: boolean
+}
+
+export type HostBackupSyncCode =
+  | 'unknown'
+  | 'synced'
+  | 'skipped_identical'
+  | 'warn_dir_missing'
+  | 'warn_sync_failed'
+
+export interface HostBackupStatus {
+  status: HostBackupSyncCode
+  ok: boolean
+  message: string
+  line?: string
 }
 
 export interface FanConfigResponse extends FanConfig {
@@ -110,13 +122,12 @@ export interface FanConfigResponse extends FanConfig {
   calibration: CalibrationInfo
   rpm_view: FanConfigRPMView
   test: FanTestStatus
+  host_backup: HostBackupStatus
 }
 
 export interface SaveFanConfigResponse {
   saved: boolean
   mtime: number
-  backup_synced: boolean
-  backup_error: string | null
   expected_reload_sec: number
   log_cursor: number
   applied_config: FanConfig
@@ -157,7 +168,6 @@ export interface ModuleStatus {
   enabled: boolean
   ready?: boolean
   writable?: boolean
-  backup_mounted?: boolean
 }
 
 export interface SystemModules {
@@ -197,7 +207,6 @@ export interface FanLogsResponse {
 export interface FanConfigUpdatedEvent {
   mtime: number
   mode: FanMode
-  backup_synced: boolean
 }
 
 export interface FanLogAppendEvent {

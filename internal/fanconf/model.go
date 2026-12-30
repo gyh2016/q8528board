@@ -40,10 +40,8 @@ type FanConfig struct {
 
 // Meta reports file state metadata alongside FanConfig.
 type Meta struct {
-	Mtime         int64 `json:"mtime"`
-	Writable      bool  `json:"writable"`
-	BackupMounted bool  `json:"backup_mounted"`
-	BackupInSync  bool  `json:"backup_in_sync"`
+	Mtime    int64 `json:"mtime"`
+	Writable bool  `json:"writable"`
 }
 
 // DefaultConfig returns the baseline TS-466C fan.conf configuration.

@@ -48,3 +48,58 @@ func TestReadTailAndIncrementalAfterOffset(t *testing.T) {
 		t.Fatalf("expected reset after truncation, got: %+v", rotated)
 	}
 }
+
+func TestParseHostBackupStatus(t *testing.T) {
+	cases := []struct {
+		name       string
+		lines      []string
+		wantStatus string
+		wantOK     bool
+	}{
+		{
+			name:       "synced",
+			lines:      []string{"2026-12-31 00:10:00 Loaded fan.conf", "2026-12-31 00:10:00 Synced fan.conf to /volume1/Backup/qnap8528/fan.conf"},
+			wantStatus: BackupStatusSynced,
+			wantOK:     true,
+		},
+		{
+			name:       "skipped identical is normal OK",
+			lines:      []string{"2026-12-31 00:11:00 Backup fan.conf already identical, skipped copy"},
+			wantStatus: BackupStatusSkippedIdentical,
+			wantOK:     true,
+		},
+		{
+			name:       "missing backup dir warning",
+			lines:      []string{"2026-12-31 00:12:00 WARN: Backup dir /volume1/Backup/qnap8528 missing, skipped sync"},
+			wantStatus: BackupStatusWarnDirMissing,
+			wantOK:     false,
+		},
+		{
+			name:       "copy failed warning",
+			lines:      []string{"2026-12-31 00:13:00 WARN: Failed to sync fan.conf to /volume1/Backup/qnap8528/fan.conf"},
+			wantStatus: BackupStatusWarnSyncFailed,
+			wantOK:     false,
+		},
+		{
+			name:       "uses newest matching line",
+			lines:      []string{"WARN: Failed to sync fan.conf to /volume1/Backup/qnap8528/fan.conf", "Synced fan.conf to /volume1/Backup/qnap8528/fan.conf"},
+			wantStatus: BackupStatusSynced,
+			wantOK:     true,
+		},
+		{
+			name:       "no matching lines",
+			lines:      []string{"Loaded fan.conf"},
+			wantStatus: BackupStatusUnknown,
+			wantOK:     true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ParseHostBackupStatus(tc.lines)
+			if got.Status != tc.wantStatus || got.OK != tc.wantOK {
+				t.Fatalf("got %+v, want status=%s ok=%v", got, tc.wantStatus, tc.wantOK)
+			}
+		})
+	}
+}

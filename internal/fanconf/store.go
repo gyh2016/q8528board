@@ -1,7 +1,6 @@
 package fanconf
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -15,37 +14,29 @@ var (
 	ErrNotFound      = errors.New("fan.conf not found")
 )
 
-// SaveResult summarizes a fan.conf write and optional backup sync.
+// SaveResult summarizes a primary fan.conf write.
+// Backup syncing is handled asynchronously by host fan_ctrl.sh after reload.
 type SaveResult struct {
-	Mtime             int64  `json:"mtime"`
-	BackupSynced      bool   `json:"backup_synced"`
-	BackupError       string `json:"backup_error,omitempty"`
-	ExpectedReloadSec int    `json:"expected_reload_sec"`
+	Mtime             int64 `json:"mtime"`
+	ExpectedReloadSec int   `json:"expected_reload_sec"`
 }
 
-// Store manages safe, inode-preserving reads/writes of fan.conf and its backup.
+// Store manages safe, inode-preserving reads/writes of the primary fan.conf.
 type Store struct {
-	mu         sync.Mutex
-	path       string
-	backupPath string
+	mu   sync.Mutex
+	path string
 }
 
-// NewStore creates a Store for the primary fan.conf and optional backup path.
-func NewStore(path, backupPath string) *Store {
+// NewStore creates a Store for the primary fan.conf path.
+func NewStore(path string) *Store {
 	return &Store{
-		path:       path,
-		backupPath: backupPath,
+		path: path,
 	}
 }
 
 // Path returns the primary fan.conf path.
 func (s *Store) Path() string {
 	return s.path
-}
-
-// BackupPath returns the configured backup path.
-func (s *Store) BackupPath() string {
-	return s.backupPath
 }
 
 // Load reads and parses fan.conf along with file metadata.
@@ -76,15 +67,6 @@ func (s *Store) Load() (FanConfig, Meta, error) {
 		Writable: isWritable(s.path),
 	}
 
-	if s.backupPath != "" {
-		if backupRaw, err := os.ReadFile(s.backupPath); err == nil {
-			meta.BackupMounted = true
-			meta.BackupInSync = bytes.Equal(bytes.TrimSpace(raw), bytes.TrimSpace(backupRaw))
-		} else if !errors.Is(err, os.ErrNotExist) {
-			meta.BackupMounted = false
-		}
-	}
-
 	return cfg, meta, nil
 }
 
@@ -107,9 +89,9 @@ func (s *Store) ReadRaw() ([]byte, int64, error) {
 	return raw, info.ModTime().Unix(), nil
 }
 
-// WriteRawPrimaryOnly performs an in-place overwrite of primary fan.conf ONLY
-// (without touching the backup path), used by temporary acoustic speed tests.
-func (s *Store) WriteRawPrimaryOnly(data []byte) (int64, error) {
+// WriteRawInPlace performs an inode-preserving in-place overwrite of primary fan.conf,
+// used by temporary acoustic speed tests and restores.
+func (s *Store) WriteRawInPlace(data []byte) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -126,21 +108,16 @@ func (s *Store) WriteRawPrimaryOnly(data []byte) (int64, error) {
 	return info.ModTime().Unix(), nil
 }
 
-// Status probes whether the primary and backup fan.conf files are accessible.
-func (s *Store) Status() (writable bool, backupMounted bool) {
+// Status probes whether the primary fan.conf file is writable.
+func (s *Store) Status() (writable bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	writable = isWritable(s.path)
-	if s.backupPath != "" {
-		if _, err := os.Stat(s.backupPath); err == nil {
-			backupMounted = true
-		}
-	}
-	return writable, backupMounted
+	return isWritable(s.path)
 }
 
-// Save validates cfg and performs an in-place overwrite (preserving bind-mount inode),
-// then mirrors to backupPath if mounted.
+// Save validates cfg and performs an in-place overwrite of primary fan.conf
+// (preserving bind-mount inode so host fan_ctrl.sh detects mtime change, reloads,
+// and performs backup sync on the host side).
 func (s *Store) Save(cfg FanConfig, expectedMtime *int64) (SaveResult, error) {
 	cfg.Normalize()
 	if err := Validate(cfg); err != nil {
@@ -174,24 +151,10 @@ func (s *Store) Save(cfg FanConfig, expectedMtime *int64) (SaveResult, error) {
 		return SaveResult{}, err
 	}
 
-	res := SaveResult{
+	return SaveResult{
 		Mtime:             info.ModTime().Unix(),
 		ExpectedReloadSec: cfg.Interval,
-	}
-
-	if s.backupPath != "" {
-		if _, statErr := os.Stat(s.backupPath); statErr == nil {
-			if err := writeInPlace(s.backupPath, rendered); err != nil {
-				res.BackupError = err.Error()
-			} else {
-				res.BackupSynced = true
-			}
-		} else if !errors.Is(statErr, os.ErrNotExist) {
-			res.BackupError = statErr.Error()
-		}
-	}
-
-	return res, nil
+	}, nil
 }
 
 // writeInPlace overwrites an existing file without renaming so Docker single-file

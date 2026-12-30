@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { fetchFanLogs } from '../api/client'
+import ToggleSwitch from '../components/ToggleSwitch.vue'
 import { onFanLogAppend } from '../composables/useTelemetry'
 
 const lineLimit = ref<100 | 300 | 500>(100)
@@ -103,18 +104,13 @@ onUnmounted(() => {
         <code class="rounded bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
           /tmp/qnap8528_fan.log
         </code>
-        <button
-          type="button"
-          class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition"
-          :class="
-            autoFollow
-              ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-              : 'border-slate-300 text-slate-500 dark:border-slate-700 dark:text-slate-400'
-          "
-          @click="autoFollow = !autoFollow"
-        >
-          {{ autoFollow ? '● 自动跟随' : '○ 已暂停跟随' }}
-        </button>
+        <ToggleSwitch
+          v-model="autoFollow"
+          label="自动跟随"
+          on-text="开"
+          off-text="关"
+          aria-label="切换日志自动跟随开关"
+        />
       </div>
 
       <div class="flex flex-wrap items-center gap-2">

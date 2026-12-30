@@ -18,10 +18,12 @@ import type {
   FanConfigMeta,
   FanConfigRPMView,
   FanMode,
+  HostBackupStatus,
   SpeedUnit,
 } from '../api/types'
 import AlertBanners from '../components/AlertBanners.vue'
 import CurveEditorSvg from '../components/CurveEditorSvg.vue'
+import ToggleSwitch from '../components/ToggleSwitch.vue'
 import { useSystemInfo } from '../composables/useSystemInfo'
 import {
   onFanConfigUpdated,
@@ -76,6 +78,11 @@ const draft = ref<FanConfig | null>(null)
 const originalRpm = ref<FanConfigRPMView | null>(null)
 const rpmDraft = ref<FanConfigRPMView | null>(null)
 const meta = ref<FanConfigMeta | null>(null)
+const hostBackup = ref<HostBackupStatus>({
+  status: 'unknown',
+  ok: true,
+  message: '由宿主机热加载后自动同步至 /volume1/Backup/qnap8528/fan.conf',
+})
 
 const activeChannel = ref<CurveChannelKey>('cpu_pkg')
 const stashedCurves = ref<Partial<Record<CurveChannelKey, CurvePoint[]>>>({})
@@ -95,14 +102,13 @@ interface ReloadTracker {
   expectedSec: number
   remainingSec: number
   elapsedSec: number
-  backupSynced: boolean
-  backupError: string | null
   logCursor: number
   savedMode: FanMode
   prevMode: FanMode
   savedFixedPwm: number
   confirmSource: 'log' | 'telemetry' | null
   confirmDetail: string
+  hostBackup: HostBackupStatus | null
   lines: string[]
   expanded: boolean
 }
@@ -112,16 +118,81 @@ const reload = ref<ReloadTracker>({
   expectedSec: 5,
   remainingSec: 0,
   elapsedSec: 0,
-  backupSynced: false,
-  backupError: null,
   logCursor: 0,
   savedMode: 'auto',
   prevMode: 'auto',
   savedFixedPwm: 120,
   confirmSource: null,
   confirmDetail: '',
+  hostBackup: null,
   lines: [],
   expanded: false,
+})
+
+function parseHostBackupLog(lines: string[]): HostBackupStatus | null {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i]
+    if (line.includes('Synced fan.conf to')) {
+      return {
+        status: 'synced',
+        ok: true,
+        message: '宿主机已自动同步备份至 /volume1/Backup/qnap8528/fan.conf',
+        line,
+      }
+    }
+    if (line.includes('Backup fan.conf already identical, skipped copy')) {
+      return {
+        status: 'skipped_identical',
+        ok: true,
+        message: '宿主机备份内容已一致，跳过重复复制',
+        line,
+      }
+    }
+    if (line.includes('missing, skipped sync')) {
+      return {
+        status: 'warn_dir_missing',
+        ok: false,
+        message: '宿主机告警：备份目录 /volume1/Backup/qnap8528 不存在，已跳过同步',
+        line,
+      }
+    }
+    if (line.includes('Failed to sync fan.conf')) {
+      return {
+        status: 'warn_sync_failed',
+        ok: false,
+        message: '宿主机告警：同步备份至 /volume1/Backup/qnap8528/fan.conf 失败',
+        line,
+      }
+    }
+  }
+  return null
+}
+
+const hostBackupBadge = computed(() => {
+  const hb = hostBackup.value
+  switch (hb.status) {
+    case 'synced':
+      return {
+        text: '✓ 宿主机已同步备份',
+        cls: 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+      }
+    case 'skipped_identical':
+      return {
+        text: '✓ 宿主机备份已一致',
+        cls: 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+      }
+    case 'warn_dir_missing':
+    case 'warn_sync_failed':
+      return {
+        text: '▲ 宿主机备份告警',
+        cls: 'border-amber-500/45 bg-amber-500/10 text-amber-700 dark:text-amber-300',
+      }
+    default:
+      return {
+        text: '宿主机热加载后自动备份',
+        cls: 'border-slate-300 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300',
+      }
+  }
 })
 
 let reloadTimer: number | null = null
@@ -266,7 +337,7 @@ async function loadConfig() {
   externalUpdateNotice.value = false
   try {
     const res = await fetchFanConfig()
-    const { meta: m, calibration: cal, rpm_view: rv, test: tSt, ...cfg } = res
+    const { meta: m, calibration: cal, rpm_view: rv, test: tSt, host_backup: hb, ...cfg } = res
     original.value = cloneFanConfig(cfg)
     draft.value = cloneFanConfig(cfg)
     originalRpm.value = cloneRpmView(rv)
@@ -277,6 +348,9 @@ async function loadConfig() {
     }
     if (tSt) {
       setFanTestStatus(tSt)
+    }
+    if (hb) {
+      hostBackup.value = hb
     }
   } catch (err) {
     loadError.value = err instanceof Error ? err.message : '加载 fan.conf 失败'
@@ -512,7 +586,6 @@ async function handleSave(forceOverwrite = false) {
       meta.value = {
         ...meta.value,
         mtime: res.mtime,
-        backup_in_sync: res.backup_synced,
       }
     }
     externalUpdateNotice.value = false
@@ -525,14 +598,13 @@ async function handleSave(forceOverwrite = false) {
       expectedSec,
       remainingSec: waitLimit,
       elapsedSec: 0,
-      backupSynced: res.backup_synced,
-      backupError: res.backup_error,
       logCursor: res.log_cursor,
       savedMode: res.applied_config.mode,
       prevMode,
       savedFixedPwm: res.applied_config.fixed_pwm,
       confirmSource: null,
       confirmDetail: '',
+      hostBackup: null,
       lines: [],
       expanded: false,
     }
@@ -554,6 +626,11 @@ async function handleSave(forceOverwrite = false) {
         const logRes = await fetchFanLogs(50, res.log_cursor)
         if (logRes.available && logRes.lines.length > 0) {
           reload.value.lines = logRes.lines
+          const hb = parseHostBackupLog(logRes.lines)
+          if (hb) {
+            reload.value.hostBackup = hb
+            hostBackup.value = hb
+          }
           reload.value.status = 'confirmed'
           reload.value.confirmSource = 'log'
           reload.value.confirmDetail = '宿主机日志已确认重载'
@@ -616,14 +693,24 @@ onMounted(() => {
   }, 500)
 
   stopLogSub = onFanLogAppend((evt) => {
+    const hb = parseHostBackupLog(evt.lines)
+    if (hb) {
+      hostBackup.value = hb
+    }
     if (reload.value.status === 'waiting' && evt.lines.length > 0) {
       reload.value.lines = [...reload.value.lines, ...evt.lines]
+      if (hb) {
+        reload.value.hostBackup = hb
+      }
       reload.value.status = 'confirmed'
       reload.value.confirmSource = 'log'
       reload.value.confirmDetail = '宿主机日志已确认重载'
       clearReloadTimers()
     } else if (reload.value.status === 'confirmed' && reload.value.lines.length < 10) {
       reload.value.lines = [...reload.value.lines, ...evt.lines].slice(0, 10)
+      if (hb) {
+        reload.value.hostBackup = hb
+      }
     }
   })
 
@@ -741,10 +828,11 @@ onUnmounted(() => {
 
         <div class="flex flex-wrap items-center gap-2">
           <span
-            v-if="meta?.backup_mounted"
-            class="inline-flex items-center rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
+            class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
+            :class="hostBackupBadge.cls"
+            :title="hostBackup.line || hostBackup.message"
           >
-            ✓ 备份同步已挂载
+            {{ hostBackupBadge.text }}
           </span>
           <span
             v-if="isDirty"
@@ -859,7 +947,7 @@ onUnmounted(() => {
               临时试速 / 听噪测试
             </h2>
             <p class="text-[11px] text-slate-500 dark:text-slate-400">
-              临时通过 <code>fan.conf</code> 切至目标转速试听噪声（不改备份、到期或点停止自动无损恢复；也可直接点击下方曲线节点行的「试速」）。
+              临时通过 <code>fan.conf</code> 切至目标转速试听噪声（到期或点停止自动无损恢复原配置；也可直接点击下方曲线节点行的「试速」）。
             </p>
           </div>
           <div class="flex items-center gap-1.5 text-xs">
@@ -949,14 +1037,15 @@ onUnmounted(() => {
               :key="rpm"
               type="button"
               :disabled="isReadOnly || testBusy"
-              class="rounded-full border px-2 py-0.5 transition disabled:cursor-not-allowed disabled:opacity-45"
+              class="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-medium transition disabled:cursor-not-allowed disabled:opacity-45"
               :class="
                 activeFanTest.active && activeFanTest.target_rpm === rpm
                   ? 'border-purple-500 bg-purple-500/20 font-semibold text-purple-700 dark:text-purple-300'
-                  : 'border-slate-200 text-slate-600 hover:border-purple-400 hover:text-purple-600 dark:border-slate-700 dark:text-slate-300 dark:hover:border-purple-500 dark:hover:text-purple-300'
+                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-purple-400 hover:bg-purple-500/10 hover:text-purple-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:border-purple-500 dark:hover:text-purple-300'
               "
               @click="runPresetRpmTest(rpm)"
             >
+              <span aria-hidden="true" class="text-[9px] opacity-75">▶</span>
               {{ rpm }} RPM
             </button>
           </div>
@@ -1055,7 +1144,7 @@ onUnmounted(() => {
               <!-- 3-step visual progress badges -->
               <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] tabular-nums">
                 <span class="font-medium text-emerald-700 dark:text-emerald-300">
-                  ✓ 1. 原地写入 fan.conf{{ reload.backupSynced ? '（备份已同步）' : '' }}
+                  ✓ 1. 已原地覆写 fan.conf
                 </span>
                 <span class="opacity-40">→</span>
                 <span
@@ -1097,11 +1186,23 @@ onUnmounted(() => {
                 </span>
               </div>
 
-              <div class="text-[11px] tabular-nums opacity-85">
-                当前硬件实测：<strong>{{ latest?.fan.rpm ?? '--' }} RPM</strong> · PWM {{ latest?.fan.pwm ?? '--' }} ·
-                <code>pwm1_enable={{ latest?.fan.pwm_enable ?? '--' }}</code>
-                <span v-if="reload.backupError" class="ml-2 text-rose-600 dark:text-rose-400">
-                  （备份同步异常：{{ reload.backupError }}）
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] tabular-nums opacity-90">
+                <span>
+                  当前硬件实测：<strong>{{ latest?.fan.rpm ?? '--' }} RPM</strong> · PWM {{ latest?.fan.pwm ?? '--' }} ·
+                  <code>pwm1_enable={{ latest?.fan.pwm_enable ?? '--' }}</code>
+                </span>
+                <span
+                  v-if="reload.hostBackup"
+                  :class="
+                    reload.hostBackup.ok
+                      ? 'font-medium text-emerald-700 dark:text-emerald-300'
+                      : 'font-medium text-amber-700 dark:text-amber-300'
+                  "
+                >
+                  {{ reload.hostBackup.ok ? '✓' : '▲' }} {{ reload.hostBackup.message }}
+                </span>
+                <span v-else class="opacity-80">
+                  ℹ 备份同步由宿主机热加载后自动写入 <code>/volume1/Backup/qnap8528/fan.conf</code>
                 </span>
               </div>
             </div>
@@ -1408,31 +1509,14 @@ onUnmounted(() => {
                     <code>{{ activeChannelMeta.confKey }}</code> · {{ activeChannelMeta.description }}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  :aria-checked="activeChannelEnabled"
-                  :aria-label="`切换 ${activeChannelMeta.label} 测温通道开关`"
+                <ToggleSwitch
+                  :model-value="activeChannelEnabled"
+                  on-text="已启用"
+                  off-text="已关闭"
                   :disabled="isReadOnly"
-                  class="group inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 transition hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-slate-800/80"
-                  @click="toggleActiveChannel"
-                >
-                  <span
-                    class="text-xs font-medium transition-colors"
-                    :class="activeChannelEnabled ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'"
-                  >
-                    {{ activeChannelEnabled ? '已启用' : '已关闭' }}
-                  </span>
-                  <span
-                    class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-transparent transition-colors duration-200"
-                    :class="activeChannelEnabled ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-700'"
-                  >
-                    <span
-                      class="pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow-sm ring-0 transition-transform duration-200"
-                      :class="activeChannelEnabled ? 'translate-x-4' : 'translate-x-0.5'"
-                    ></span>
-                  </span>
-                </button>
+                  :aria-label="`切换 ${activeChannelMeta.label} 测温通道开关`"
+                  @update:model-value="toggleActiveChannel"
+                />
               </div>
 
               <div v-if="activeChannelEnabled" class="overflow-x-auto">

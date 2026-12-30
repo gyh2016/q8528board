@@ -409,50 +409,96 @@ function fmtTemp(v: number | null): string {
       </div>
     </div>
 
-    <!-- Clickable Legend -->
-    <div class="mt-3 flex flex-wrap gap-2 text-xs">
+    <!-- Clickable Legend Filters -->
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-xs">
+      <span class="text-[11px] text-slate-400">显示曲线：</span>
       <button
         type="button"
-        class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 transition"
-        :class="visibleSeries.cpuPkg ? 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300' : 'border-slate-200 text-slate-400 dark:border-slate-700'"
+        :aria-pressed="visibleSeries.cpuPkg"
+        class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 transition"
+        :class="
+          visibleSeries.cpuPkg
+            ? 'border-sky-500/45 bg-sky-500/12 font-medium text-sky-700 hover:bg-sky-500/20 dark:text-sky-300'
+            : 'border-slate-200 bg-slate-50/70 text-slate-400 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800'
+        "
         @click="visibleSeries.cpuPkg = !visibleSeries.cpuPkg"
       >
+        <span
+          class="inline-flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border text-[10px]"
+          :class="visibleSeries.cpuPkg ? 'border-sky-500 bg-sky-500 text-white' : 'border-slate-300 dark:border-slate-600'"
+        >{{ visibleSeries.cpuPkg ? '✓' : '' }}</span>
         <span class="inline-block w-3.5 border-t-2 border-sky-400"></span>
         CPU 封装
       </button>
       <button
         type="button"
-        class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 transition"
-        :class="visibleSeries.cpuMax ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300' : 'border-slate-200 text-slate-400 dark:border-slate-700'"
+        :aria-pressed="visibleSeries.cpuMax"
+        class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 transition"
+        :class="
+          visibleSeries.cpuMax
+            ? 'border-cyan-500/45 bg-cyan-500/12 font-medium text-cyan-700 hover:bg-cyan-500/20 dark:text-cyan-300'
+            : 'border-slate-200 bg-slate-50/70 text-slate-400 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800'
+        "
         @click="visibleSeries.cpuMax = !visibleSeries.cpuMax"
       >
+        <span
+          class="inline-flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border text-[10px]"
+          :class="visibleSeries.cpuMax ? 'border-cyan-500 bg-cyan-500 text-white' : 'border-slate-300 dark:border-slate-600'"
+        >{{ visibleSeries.cpuMax ? '✓' : '' }}</span>
         <span class="inline-block w-3.5 border-t-2 border-dashed border-cyan-400"></span>
         CPU 最高核
       </button>
       <button
         type="button"
-        class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 transition"
-        :class="visibleSeries.sys ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300' : 'border-slate-200 text-slate-400 dark:border-slate-700'"
+        :aria-pressed="visibleSeries.sys"
+        class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 transition"
+        :class="
+          visibleSeries.sys
+            ? 'border-amber-500/45 bg-amber-500/12 font-medium text-amber-700 hover:bg-amber-500/20 dark:text-amber-300'
+            : 'border-slate-200 bg-slate-50/70 text-slate-400 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800'
+        "
         @click="visibleSeries.sys = !visibleSeries.sys"
       >
+        <span
+          class="inline-flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border text-[10px]"
+          :class="visibleSeries.sys ? 'border-amber-500 bg-amber-500 text-white' : 'border-slate-300 dark:border-slate-600'"
+        >{{ visibleSeries.sys ? '✓' : '' }}</span>
         <span class="inline-block w-3.5 border-t-2 border-dashed border-amber-500"></span>
         主板 SYS
       </button>
       <button
         type="button"
-        class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 transition"
-        :class="visibleSeries.caseTemp ? 'border-purple-500/40 bg-purple-500/10 text-purple-700 dark:text-purple-300' : 'border-slate-200 text-slate-400 dark:border-slate-700'"
+        :aria-pressed="visibleSeries.caseTemp"
+        class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 transition"
+        :class="
+          visibleSeries.caseTemp
+            ? 'border-purple-500/45 bg-purple-500/12 font-medium text-purple-700 hover:bg-purple-500/20 dark:text-purple-300'
+            : 'border-slate-200 bg-slate-50/70 text-slate-400 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800'
+        "
         @click="visibleSeries.caseTemp = !visibleSeries.caseTemp"
       >
+        <span
+          class="inline-flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border text-[10px]"
+          :class="visibleSeries.caseTemp ? 'border-purple-500 bg-purple-500 text-white' : 'border-slate-300 dark:border-slate-600'"
+        >{{ visibleSeries.caseTemp ? '✓' : '' }}</span>
         <span class="inline-block w-3.5 border-t-2 border-dotted border-purple-500"></span>
         机箱 CASE
       </button>
       <button
         type="button"
-        class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 transition"
-        :class="visibleSeries.rpm ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-slate-200 text-slate-400 dark:border-slate-700'"
+        :aria-pressed="visibleSeries.rpm"
+        class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 transition"
+        :class="
+          visibleSeries.rpm
+            ? 'border-emerald-500/45 bg-emerald-500/12 font-medium text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300'
+            : 'border-slate-200 bg-slate-50/70 text-slate-400 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800'
+        "
         @click="visibleSeries.rpm = !visibleSeries.rpm"
       >
+        <span
+          class="inline-flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border text-[10px]"
+          :class="visibleSeries.rpm ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-slate-300 dark:border-slate-600'"
+        >{{ visibleSeries.rpm ? '✓' : '' }}</span>
         <span class="inline-block w-3.5 border-t-2 border-emerald-500"></span>
         风扇 RPM（右轴）
       </button>

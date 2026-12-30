@@ -12,7 +12,6 @@ type Config struct {
 	Addr          string
 	SysRoot       string
 	FanConf       string
-	FanBackupConf string
 	FanLog        string
 	PollInterval  time.Duration
 	HistoryWindow time.Duration
@@ -26,8 +25,7 @@ func Load(args []string) (Config, error) {
 		Addr:          envStr("Q8528_ADDR", ":8528"),
 		SysRoot:       envStr("Q8528_SYS_ROOT", "/host/sys"),
 		FanConf:       envStr("Q8528_FAN_CONF", "/host/config/fan.conf"),
-		FanBackupConf: envStr("Q8528_FAN_BACKUP_CONF", "/host/config/fan.conf.backup"),
-		FanLog:        envStr("Q8528_FAN_LOG", "/host/log/qnap8528_fan.log"),
+		FanLog:        envStr("Q8528_FAN_LOG", "/host/tmp/qnap8528_fan.log"),
 		PollInterval:  envDuration("Q8528_POLL_INTERVAL", 2*time.Second),
 		HistoryWindow: envDuration("Q8528_HISTORY_WINDOW", 15*time.Minute),
 		Mock:          envBool("Q8528_MOCK", false),
@@ -37,7 +35,6 @@ func Load(args []string) (Config, error) {
 	fs.StringVar(&cfg.Addr, "addr", cfg.Addr, "HTTP listen address")
 	fs.StringVar(&cfg.SysRoot, "sys-root", cfg.SysRoot, "Mounted host /sys root path")
 	fs.StringVar(&cfg.FanConf, "fan-conf", cfg.FanConf, "Path to fan.conf")
-	fs.StringVar(&cfg.FanBackupConf, "fan-backup-conf", cfg.FanBackupConf, "Optional backup fan.conf path")
 	fs.StringVar(&cfg.FanLog, "fan-log", cfg.FanLog, "Path to host fan_ctrl.sh log file")
 	fs.DurationVar(&cfg.PollInterval, "poll-interval", cfg.PollInterval, "Telemetry polling interval")
 	fs.DurationVar(&cfg.HistoryWindow, "history-window", cfg.HistoryWindow, "In-memory telemetry retention window")

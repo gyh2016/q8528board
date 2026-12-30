@@ -54,6 +54,12 @@ const hasGlobalAlert = computed(
     (latest.value?.cpu.package_throttle_count ?? 0) > 0,
 )
 
+const themeIcon = computed(() => {
+  if (preference.value === 'dark') return '☾'
+  if (preference.value === 'light') return '☀'
+  return '◐'
+})
+
 const themeLabel = computed(() => {
   if (preference.value === 'dark') return '暗色'
   if (preference.value === 'light') return '亮色'
@@ -164,10 +170,12 @@ const themeLabel = computed(() => {
 
           <button
             type="button"
-            class="rounded-full border border-slate-200 px-2.5 py-0.5 font-medium text-slate-600 transition hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            title="点击切换暗色 / 亮色 / 跟随系统主题"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 font-medium text-slate-700 shadow-2xs transition hover:border-slate-400 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800"
             @click="cycleTheme"
           >
-            主题：{{ themeLabel }}
+            <span aria-hidden="true">{{ themeIcon }}</span>
+            <span>{{ themeLabel }}</span>
           </button>
         </div>
       </header>

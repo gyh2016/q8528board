@@ -28,7 +28,6 @@ export function useSystemInfo() {
 
   const isMock = computed(() => systemInfo.value?.mode === 'mock')
   const fanWritable = computed(() => systemInfo.value?.modules.fan.writable ?? true)
-  const backupMounted = computed(() => systemInfo.value?.modules.fan.backup_mounted ?? false)
 
   return {
     systemInfo,
@@ -36,7 +35,6 @@ export function useSystemInfo() {
     error,
     isMock,
     fanWritable,
-    backupMounted,
     refresh,
   }
 }

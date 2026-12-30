@@ -50,7 +50,7 @@ type TestStatus struct {
 }
 
 // Tester orchestrates safe, auto-restoring temporary fan speed tests exclusively
-// via primary fan.conf (never writing pwm1 directly and never modifying the backup file).
+// via primary fan.conf (never writing pwm1 directly).
 type Tester struct {
 	store    *Store
 	onChange func(TestStatus)
@@ -161,7 +161,7 @@ func (t *Tester) Start(req TestRequest, logCursor int64) (TestStatus, error) {
 	}
 
 	rendered := RenderPreservingComments(baseRaw, testCfg)
-	if _, err := t.store.WriteRawPrimaryOnly(rendered); err != nil {
+	if _, err := t.store.WriteRawInPlace(rendered); err != nil {
 		t.mu.Unlock()
 		return TestStatus{}, err
 	}
@@ -340,7 +340,7 @@ func (t *Tester) Stop() (TestStatus, error) {
 	var restoredMtime int64
 	var restoreErr error
 	if len(rawToRestore) > 0 {
-		restoredMtime, restoreErr = t.store.WriteRawPrimaryOnly(rawToRestore)
+		restoredMtime, restoreErr = t.store.WriteRawInPlace(rawToRestore)
 	}
 
 	if restoreErr == nil && restoredMtime > 0 {

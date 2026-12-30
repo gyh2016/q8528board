@@ -22,17 +22,15 @@ services:
       Q8528_ADDR: ":8528"
       Q8528_SYS_ROOT: "/host/sys"
       Q8528_FAN_CONF: "/host/config/fan.conf"
-      Q8528_FAN_BACKUP_CONF: "/host/config/fan.conf.backup"
       Q8528_FAN_LOG: "/host/tmp/qnap8528_fan.log"
       Q8528_POLL_INTERVAL: "2s"
       Q8528_HISTORY_WINDOW: "15m"
     volumes:
       # 必须整挂 /sys:ro，避免单独挂载 /sys/class/hwmon 造成相对软链接断链
       - /sys:/host/sys:ro
-      # 单文件挂载 fan.conf；后端采用原地覆写（不 rename），严格保留宿主机 inode 与 mtime 监听
+      # 仅挂载主配置文件 fan.conf；后端严格原地覆写（不 rename）以保留 inode，
+      # 宿主机 fan_ctrl.sh 热加载后会自动去重同步备份至 /volume1/Backup/qnap8528/fan.conf
       - /usr/local/qnap8528/fan.conf:/host/config/fan.conf:rw
-      # 可选：DSM 更新自愈备份同步（如宿主机尚未创建该文件，请先拷贝一份再挂载，或注释此行）
-      - /volume1/Backup/qnap8528/fan.conf:/host/config/fan.conf.backup:rw
       # 以只读目录方式挂载宿主机 /tmp，避免 NAS 重启后 Docker 早于 fan_ctrl.sh 启动导致单文件挂载误建目录
       - /tmp:/host/tmp:ro
       # Phase 2（灯光控制）预留挂载位，后续版本启用时取消注释即可：

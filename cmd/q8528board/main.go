@@ -57,28 +57,25 @@ func main() {
 		if cfg.FanConf == "/host/config/fan.conf" {
 			cfg.FanConf = filepath.Join(mockDir, "fan.conf")
 		}
-		if cfg.FanBackupConf == "/host/config/fan.conf.backup" {
-			cfg.FanBackupConf = filepath.Join(mockDir, "fan.conf.backup")
-		}
-		if cfg.FanLog == "/host/log/qnap8528_fan.log" {
+		if cfg.FanLog == "/host/tmp/qnap8528_fan.log" {
 			cfg.FanLog = filepath.Join(mockDir, "qnap8528_fan.log")
 		}
 
-		mockProvider, err = mock.NewProvider(cfg.FanConf, cfg.FanBackupConf, cfg.FanLog)
+		mockProvider, err = mock.NewProvider(cfg.FanConf, cfg.FanLog)
 		if err != nil {
 			log.Fatalf("init mock provider: %v", err)
 		}
 		provider = mockProvider
-		log.Printf("Q8528Board starting in MOCK mode (fan.conf=%s, backup=%s, log=%s)",
-			cfg.FanConf, cfg.FanBackupConf, cfg.FanLog)
+		log.Printf("Q8528Board starting in MOCK mode (fan.conf=%s, log=%s)",
+			cfg.FanConf, cfg.FanLog)
 	} else {
 		provider = sysfs.NewProvider(cfg.SysRoot)
-		log.Printf("Q8528Board starting in LIVE mode (sys=%s, fan.conf=%s, backup=%s, log=%s)",
-			cfg.SysRoot, cfg.FanConf, cfg.FanBackupConf, cfg.FanLog)
+		log.Printf("Q8528Board starting in LIVE mode (sys=%s, fan.conf=%s, log=%s)",
+			cfg.SysRoot, cfg.FanConf, cfg.FanLog)
 	}
 
 	hub := sse.NewHub()
-	fanStore := fanconf.NewStore(cfg.FanConf, cfg.FanBackupConf)
+	fanStore := fanconf.NewStore(cfg.FanConf)
 	telemetryCollector := collector.New(provider, hub, cfg.PollInterval, cfg.HistoryWindow, cfg.FanLog)
 
 	if mockProvider != nil {

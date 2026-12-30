@@ -22,15 +22,14 @@ func setupTestServer(t *testing.T) (*httptest.Server, *collector.Collector, *sse
 	t.Helper()
 	dir := t.TempDir()
 	confPath := filepath.Join(dir, "fan.conf")
-	backupPath := filepath.Join(dir, "fan.conf.backup")
 	logPath := filepath.Join(dir, "fan.log")
 
-	mp, err := mock.NewProvider(confPath, backupPath, logPath)
+	mp, err := mock.NewProvider(confPath, logPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	hub := sse.NewHub()
-	store := fanconf.NewStore(confPath, backupPath)
+	store := fanconf.NewStore(confPath)
 	col := collector.New(mp, hub, time.Second, 5*time.Minute, logPath)
 	if _, err := col.SampleOnce(context.Background()); err != nil {
 		t.Fatal(err)
@@ -150,7 +149,7 @@ func TestFanConfigLifecycleAndValidation(t *testing.T) {
 	var saveResp putFanConfigResponse
 	_ = json.NewDecoder(respOK.Body).Decode(&saveResp)
 	_ = respOK.Body.Close()
-	if !saveResp.Saved || !saveResp.BackupSynced {
+	if !saveResp.Saved || saveResp.ExpectedReloadSec != got.Interval {
 		t.Fatalf("unexpected save response: %+v", saveResp)
 	}
 
