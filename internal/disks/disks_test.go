@@ -57,6 +57,7 @@ func TestSysfsHwmonAndStateFileAndEnricher(t *testing.T) {
 }
 
 func TestParseSmartctlOutput(t *testing.T) {
+	// Text fallback
 	sataOut := `Device Model:     WDC WD80EFZZ-68BTXN0
 ID# ATTRIBUTE_NAME          FLAG     VALUE WORST THRESH TYPE      UPDATED  WHEN_FAILED RAW_VALUE
 194 Temperature_Celsius     0x0002   162   162   000    Old_age   Always       -       37 (Min/Max 21/45)
@@ -70,5 +71,93 @@ Temperature:                        48 Celsius
 `
 	if temp, ok := parseSmartctlTemp(nvmeOut, true); !ok || temp != 48.0 {
 		t.Fatalf("expected NVMe temp 48.0, got %v ok=%v", temp, ok)
+	}
+
+	// JSON SATA with packed raw value
+	sataJSON := `{
+		"model_name": "WDC WD80EFZZ-68BTXN0",
+		"temperature": {"current": 39},
+		"ata_smart_attributes": {"table": [{"id": 194, "raw": {"value": 184683593767, "string": "39 (Min/Max 21/45)"}}]}
+	}`
+	res := parseSmartctlResult(sataJSON, false)
+	if res.Standby || res.TempC == nil || *res.TempC != 39.0 || res.Model != "WDC WD80EFZZ-68BTXN0" {
+		t.Fatalf("unexpected SATA JSON result: %+v", res)
+	}
+
+	// JSON NVMe
+	nvmeJSON := `{
+		"model_name": "Samsung SSD 980 PRO 1TB",
+		"nvme_smart_health_information_log": {"temperature": 46}
+	}`
+	resNVMe := parseSmartctlResult(nvmeJSON, true)
+	if resNVMe.Standby || resNVMe.TempC == nil || *resNVMe.TempC != 46.0 {
+		t.Fatalf("unexpected NVMe JSON result: %+v", resNVMe)
+	}
+
+	// JSON STANDBY must be detected as standby with no error
+	standbyJSON := `{
+		"smartctl": {
+			"exit_status": 2,
+			"messages": [{"string": "Device is in STANDBY mode, exit(2)", "severity": "information"}]
+		}
+	}`
+	resStandby := parseSmartctlResult(standbyJSON, false)
+	if !resStandby.Standby || resStandby.ErrMsg != "" {
+		t.Fatalf("expected STANDBY without error, got %+v", resStandby)
+	}
+
+	// Permission denied (also exit_status 2!) must NOT be misclassified as standby
+	permJSON := `{
+		"smartctl": {
+			"exit_status": 2,
+			"messages": [{"string": "Smartctl open device: /dev/sata1 [SAT] failed: Operation not permitted", "severity": "error"}]
+		}
+	}`
+	resPerm := parseSmartctlResult(permJSON, false)
+	if resPerm.Standby || resPerm.TempC != nil || resPerm.ErrMsg == "" {
+		t.Fatalf("permission error must not be treated as standby: %+v", resPerm)
+	}
+}
+
+func TestDiscoverSmartctlDevicesAndSynologyArgs(t *testing.T) {
+	got := discoverSmartctlDevices([]string{
+		"/dev/sata1", "/dev/sata1p1", "/dev/sata2", "/dev/sata2p3",
+		"/dev/nvme0", "/dev/nvme0n1", "/dev/nvme0n1p1", "/dev/nvme1",
+	})
+	want := []string{"/dev/nvme0n1", "/dev/nvme1", "/dev/sata1", "/dev/sata2"}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("index %d: got %q, want %q (all=%v)", i, got[i], want[i], got)
+		}
+	}
+
+	// Synology /dev/sata1 MUST include -d sat
+	args := smartctlArgsForDevice("/dev/sata1", false)
+	hasSat := false
+	for i := 0; i < len(args)-1; i++ {
+		if args[i] == "-d" && args[i+1] == "sat" {
+			hasSat = true
+		}
+	}
+	if !hasSat {
+		t.Fatalf("expected -d sat for /dev/sata1, got %v", args)
+	}
+
+	// NVMe MUST include -d nvme and omit -n standby
+	nvmeArgs := smartctlArgsForDevice("/dev/nvme0n1", false)
+	hasNVMe := false
+	for i := 0; i < len(nvmeArgs)-1; i++ {
+		if nvmeArgs[i] == "-d" && nvmeArgs[i+1] == "nvme" {
+			hasNVMe = true
+		}
+		if nvmeArgs[i] == "-n" {
+			t.Fatalf("NVMe should not use -n standby, got %v", nvmeArgs)
+		}
+	}
+	if !hasNVMe {
+		t.Fatalf("expected -d nvme for /dev/nvme0n1, got %v", nvmeArgs)
 	}
 }

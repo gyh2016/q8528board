@@ -3,7 +3,7 @@ package disks
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"fmt"
 	"math"
 	"os"
 	"os/exec"
@@ -43,6 +43,7 @@ type Snapshot struct {
 	PollIntervalSec int           `json:"poll_interval_sec"`
 	SmartctlEnabled bool          `json:"smartctl_enabled"`
 	Sources         []string      `json:"sources"`
+	Warnings        []string      `json:"warnings,omitempty"`
 	UpdatedAt       int64         `json:"updated_at"`
 }
 
@@ -162,12 +163,13 @@ func (s *Service) sampleMock() Snapshot {
 		{Device: "nvme1n1", Kind: KindNVMe, Model: "WD Black SN850X 2TB (Mock)", TempC: &n2, Source: "mock"},
 	}
 
-	return buildSnapshot(items, nil, nil, int(s.opts.PollInterval.Seconds()), s.opts.Smartctl, []string{"mock"})
+	return buildSnapshot(items, nil, nil, int(s.opts.PollInterval.Seconds()), s.opts.Smartctl, []string{"mock"}, nil)
 }
 
 func (s *Service) sampleLive(ctx context.Context) Snapshot {
 	byDev := make(map[string]DiskReading)
 	sourceSet := make(map[string]bool)
+	var warnings []string
 
 	// Tier 1: Zero-privilege kernel hwmon (nvme & drivetemp) via existing /host/sys:ro
 	if hwItems := readSysfsDiskHwmon(s.opts.SysRoot); len(hwItems) > 0 {
@@ -196,7 +198,8 @@ func (s *Service) sampleLive(ctx context.Context) Snapshot {
 
 	// Tier 3: Optional standby-safe smartctl (explicitly opted in via Q8528_DISK_SMARTCTL=true)
 	if s.opts.Smartctl {
-		if smItems := readSmartctlDisks(ctx); len(smItems) > 0 {
+		smItems, smWarns := readSmartctlDisks(ctx)
+		if len(smItems) > 0 {
 			sourceSet["smartctl"] = true
 			for _, it := range smItems {
 				if existing, exists := byDev[it.Device]; exists && existing.TempC != nil && it.TempC == nil && !it.Standby {
@@ -205,6 +208,7 @@ func (s *Service) sampleLive(ctx context.Context) Snapshot {
 				byDev[it.Device] = it
 			}
 		}
+		warnings = append(warnings, smWarns...)
 	}
 
 	items := make([]DiskReading, 0, len(byDev))
@@ -217,10 +221,10 @@ func (s *Service) sampleLive(ctx context.Context) Snapshot {
 	}
 	sort.Strings(sources)
 
-	return buildSnapshot(items, fileHDDMax, fileNVMeMax, int(s.opts.PollInterval.Seconds()), s.opts.Smartctl, sources)
+	return buildSnapshot(items, fileHDDMax, fileNVMeMax, int(s.opts.PollInterval.Seconds()), s.opts.Smartctl, sources, warnings)
 }
 
-func buildSnapshot(items []DiskReading, fallbackHDD, fallbackNVMe *float64, pollSec int, smartctl bool, sources []string) Snapshot {
+func buildSnapshot(items []DiskReading, fallbackHDD, fallbackNVMe *float64, pollSec int, smartctl bool, sources []string, warnings []string) Snapshot {
 	sort.Slice(items, func(i, j int) bool {
 		if items[i].Kind != items[j].Kind {
 			return items[i].Kind < items[j].Kind
@@ -265,6 +269,7 @@ func buildSnapshot(items []DiskReading, fallbackHDD, fallbackNVMe *float64, poll
 		PollIntervalSec: pollSec,
 		SmartctlEnabled: smartctl,
 		Sources:         sources,
+		Warnings:        warnings,
 		UpdatedAt:       time.Now().UnixMilli(),
 	}
 }
@@ -441,85 +446,301 @@ func readStateFile(path string, maxAge time.Duration) (items []DiskReading, hddM
 }
 
 var (
-	sataDevRE   = regexp.MustCompile(`^(/dev/sata[0-9]+|/dev/sd[a-z]+)$`)
-	nvmeDevRE   = regexp.MustCompile(`^/dev/nvme[0-9]+n[0-9]+$`)
-	smartTempRE = regexp.MustCompile(`(?m)^\s*(194|190)\s+\S+\s+\S+\s+\S+\s+\S+\s+\S+\s+\S+\s+\S+\s+\S+\s+([0-9]+)`)
-	nvmeTempRE  = regexp.MustCompile(`(?m)^Temperature:\s+([0-9]+)\s+Celsius`)
-	modelLineRE = regexp.MustCompile(`(?m)^(?:Device Model|Model Number):\s+(.+)$`)
+	sataDevRE    = regexp.MustCompile(`^(/dev/sata[0-9]+|/dev/sd[a-z]+)$`)
+	synoSataRE   = regexp.MustCompile(`^/dev/sata[0-9]+$`)
+	nvmeNsRE     = regexp.MustCompile(`^/dev/nvme[0-9]+n[0-9]+$`)
+	nvmeCtrlRE   = regexp.MustCompile(`^/dev/nvme[0-9]+$`)
+	smartTempRE  = regexp.MustCompile(`(?m)^\s*(194|190)\s+\S+\s+\S+\s+\S+\s+\S+\s+\S+\s+\S+\s+\S+\s+\S+\s+([0-9]+)`)
+	nvmeTempRE   = regexp.MustCompile(`(?m)^Temperature:\s+([0-9]+)\s+Celsius`)
+	modelLineRE  = regexp.MustCompile(`(?m)^(?:Device Model|Model Number):\s+(.+)$`)
+	leadingIntRE = regexp.MustCompile(`^\s*([0-9]+)`)
 )
 
-func readSmartctlDisks(ctx context.Context) []DiskReading {
-	bin, err := exec.LookPath("smartctl")
-	if err != nil {
-		return nil
-	}
+type smartctlJSON struct {
+	ModelName   string `json:"model_name"`
+	DeviceModel string `json:"device_model"`
+	PowerMode   string `json:"power_mode"`
+	Temperature *struct {
+		Current *float64 `json:"current"`
+	} `json:"temperature"`
+	AtaSmartAttributes *struct {
+		Table []struct {
+			ID  int `json:"id"`
+			Raw struct {
+				Value  int64  `json:"value"`
+				String string `json:"string"`
+			} `json:"raw"`
+		} `json:"table"`
+	} `json:"ata_smart_attributes"`
+	NvmeSmartHealthLog *struct {
+		Temperature *float64 `json:"temperature"`
+	} `json:"nvme_smart_health_information_log"`
+	Smartctl *struct {
+		ExitStatus int `json:"exit_status"`
+		Messages   []struct {
+			String   string `json:"string"`
+			Severity string `json:"severity"`
+		} `json:"messages"`
+	} `json:"smartctl"`
+}
 
-	var devs []string
-	for _, pat := range []string{"/dev/sata*", "/dev/sd*", "/dev/nvme*n*"} {
-		matches, _ := filepath.Glob(pat)
-		for _, m := range matches {
-			if sataDevRE.MatchString(m) || nvmeDevRE.MatchString(m) {
-				devs = append(devs, m)
+type smartctlResult struct {
+	Model   string
+	TempC   *float64
+	Standby bool
+	ErrMsg  string
+}
+
+func discoverSmartctlDevices(candidates []string) []string {
+	seen := make(map[string]bool)
+	nvmeNsCtrls := make(map[string]bool)
+	var out []string
+
+	for _, c := range candidates {
+		if nvmeNsRE.MatchString(c) {
+			// e.g. /dev/nvme0n1 -> controller /dev/nvme0
+			base := filepath.Base(c)
+			if strings.HasPrefix(base, "nvme") {
+				if nIdx := strings.Index(base[4:], "n"); nIdx > 0 {
+					nvmeNsCtrls[filepath.Join(filepath.Dir(c), base[:4+nIdx])] = true
+				}
 			}
 		}
 	}
-	sort.Strings(devs)
+
+	for _, c := range candidates {
+		if seen[c] {
+			continue
+		}
+		switch {
+		case sataDevRE.MatchString(c) || nvmeNsRE.MatchString(c):
+			seen[c] = true
+			out = append(out, c)
+		case nvmeCtrlRE.MatchString(c):
+			// Skip controller char device if a namespace block device (e.g. nvme0n1) is already present.
+			if nvmeNsCtrls[c] {
+				continue
+			}
+			seen[c] = true
+			out = append(out, c)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func smartctlArgsForDevice(dev string, forceSAT bool) []string {
+	if nvmeNsRE.MatchString(dev) || nvmeCtrlRE.MatchString(dev) {
+		return []string{"-j", "-d", "nvme", "-A", "-i", dev}
+	}
+	// Synology DSM exposes SATA bays as /dev/sata1..N, which upstream smartctl cannot
+	// autodetect without explicit -d sat.
+	if forceSAT || synoSataRE.MatchString(dev) {
+		return []string{"-j", "-d", "sat", "-A", "-i", "-n", "standby", dev}
+	}
+	return []string{"-j", "-A", "-i", "-n", "standby", dev}
+}
+
+func readSmartctlDisks(ctx context.Context) ([]DiskReading, []string) {
+	bin, err := exec.LookPath("smartctl")
+	if err != nil {
+		return nil, []string{"容器内未找到 smartctl 可执行文件"}
+	}
+
+	var rawCandidates []string
+	for _, pat := range []string{"/dev/sata*", "/dev/sd*", "/dev/nvme*"} {
+		matches, _ := filepath.Glob(pat)
+		rawCandidates = append(rawCandidates, matches...)
+	}
+	devs := discoverSmartctlDevices(rawCandidates)
+	if len(devs) == 0 {
+		return nil, []string{"已开启 Q8528_DISK_SMARTCTL，但容器内未映射任何 /dev/sata*、/dev/sd* 或 /dev/nvme* 设备"}
+	}
 
 	var out []DiskReading
-	for _, dev := range devs {
-		isNVMe := nvmeDevRE.MatchString(dev)
-		callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		var args []string
-		if isNVMe {
-			args = []string{"-A", "-i", dev}
-		} else {
-			// -n standby guarantees sleeping SATA drives are never spun up.
-			args = []string{"-A", "-i", "-n", "standby", dev}
-		}
-		cmd := exec.CommandContext(callCtx, bin, args...)
-		raw, err := cmd.CombinedOutput()
-		cancel()
+	var warnings []string
 
-		text := string(raw)
-		if !isNVMe && isStandbyExit(err, text) {
+	for _, dev := range devs {
+		isNVMe := nvmeNsRE.MatchString(dev) || nvmeCtrlRE.MatchString(dev)
+		res := runSmartctl(ctx, bin, dev, false, isNVMe)
+		// Fallback to explicit -d sat for /dev/sd* if autodetection fails.
+		if !isNVMe && !synoSataRE.MatchString(dev) && !res.Standby && res.TempC == nil &&
+			strings.Contains(strings.ToLower(res.ErrMsg), "unable to detect device type") {
+			res = runSmartctl(ctx, bin, dev, true, false)
+		}
+
+		base := filepath.Base(dev)
+		if !isNVMe && res.Standby {
 			out = append(out, DiskReading{
-				Device:  filepath.Base(dev),
+				Device:  base,
 				Kind:    KindHDD,
+				Model:   res.Model,
 				Standby: true,
 				Source:  "smartctl",
 			})
 			continue
 		}
 
-		model := ""
-		if m := modelLineRE.FindStringSubmatch(text); len(m) > 1 {
-			model = strings.TrimSpace(m[1])
-		}
-
-		if temp, ok := parseSmartctlTemp(text, isNVMe); ok {
+		if res.TempC != nil {
 			kind := KindHDD
 			if isNVMe {
 				kind = KindNVMe
 			}
 			out = append(out, DiskReading{
-				Device: filepath.Base(dev),
+				Device: base,
 				Kind:   kind,
-				Model:  model,
-				TempC:  &temp,
+				Model:  res.Model,
+				TempC:  res.TempC,
 				Source: "smartctl",
 			})
+			continue
+		}
+
+		if res.ErrMsg != "" {
+			warnings = append(warnings, formatSmartctlWarning(base, isNVMe, res.ErrMsg))
 		}
 	}
-	return out
+	return out, warnings
 }
 
-func isStandbyExit(err error, output string) bool {
-	if strings.Contains(output, "STANDBY") || strings.Contains(output, "SLEEP") {
-		return true
+func runSmartctl(ctx context.Context, bin, dev string, forceSAT, isNVMe bool) smartctlResult {
+	callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	args := smartctlArgsForDevice(dev, forceSAT)
+	cmd := exec.CommandContext(callCtx, bin, args...)
+	raw, _ := cmd.CombinedOutput()
+	return parseSmartctlResult(string(raw), isNVMe)
+}
+
+func formatSmartctlWarning(dev string, isNVMe bool, msg string) string {
+	lower := strings.ToLower(msg)
+	if strings.Contains(lower, "permission denied") || strings.Contains(lower, "operation not permitted") {
+		capHint := "cap_add: [SYS_RAWIO]"
+		if isNVMe {
+			capHint = "cap_add: [SYS_RAWIO, SYS_ADMIN]"
+		}
+		return fmt.Sprintf("%s 无权限读取 SMART（请检查 docker-compose.yml 是否添加 %s）：%s", dev, capHint, msg)
 	}
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) && (exitErr.ExitCode()&2) != 0 {
-		return true
+	return fmt.Sprintf("%s 读取 SMART 失败：%s", dev, msg)
+}
+
+func parseSmartctlResult(output string, isNVMe bool) smartctlResult {
+	trimmed := strings.TrimSpace(output)
+	if trimmed == "" {
+		return smartctlResult{ErrMsg: "smartctl 无输出"}
+	}
+
+	if strings.HasPrefix(trimmed, "{") {
+		var j smartctlJSON
+		if err := json.Unmarshal([]byte(trimmed), &j); err == nil {
+			res := smartctlResult{
+				Model: strings.TrimSpace(j.ModelName),
+			}
+			if res.Model == "" {
+				res.Model = strings.TrimSpace(j.DeviceModel)
+			}
+
+			// Collect diagnostic messages & check explicit STANDBY/SLEEP notices.
+			var msgs []string
+			if j.Smartctl != nil {
+				for _, m := range j.Smartctl.Messages {
+					s := strings.TrimSpace(m.String)
+					if s != "" {
+						msgs = append(msgs, s)
+					}
+				}
+			}
+			if isStandbyText(j.PowerMode) || isStandbyMessages(msgs) {
+				res.Standby = true
+				return res
+			}
+
+			if temp, ok := extractJSONTemp(&j); ok {
+				res.TempC = &temp
+				return res
+			}
+
+			if len(msgs) > 0 {
+				res.ErrMsg = msgs[0]
+			} else {
+				res.ErrMsg = "未解析到温度字段"
+			}
+			return res
+		}
+	}
+
+	// Plain-text fallback parser
+	res := smartctlResult{}
+	if isStandbyText(trimmed) {
+		res.Standby = true
+		return res
+	}
+	if m := modelLineRE.FindStringSubmatch(trimmed); len(m) > 1 {
+		res.Model = strings.TrimSpace(m[1])
+	}
+	if temp, ok := parseSmartctlTemp(trimmed, isNVMe); ok {
+		res.TempC = &temp
+		return res
+	}
+	for _, line := range strings.Split(trimmed, "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.HasPrefix(line, "smartctl ") && !strings.HasPrefix(line, "Copyright") {
+			res.ErrMsg = line
+			break
+		}
+	}
+	return res
+}
+
+func extractJSONTemp(j *smartctlJSON) (float64, bool) {
+	if j.Temperature != nil && j.Temperature.Current != nil {
+		v := round1(*j.Temperature.Current)
+		if v > 0 && v < 150 {
+			return v, true
+		}
+	}
+	if j.NvmeSmartHealthLog != nil && j.NvmeSmartHealthLog.Temperature != nil {
+		v := round1(*j.NvmeSmartHealthLog.Temperature)
+		if v > 0 && v < 150 {
+			return v, true
+		}
+	}
+	if j.AtaSmartAttributes != nil {
+		// Prefer attribute 194 (Temperature_Celsius), fall back to 190 (Airflow_Temperature_Cel).
+		for _, wantID := range []int{194, 190} {
+			for _, attr := range j.AtaSmartAttributes.Table {
+				if attr.ID != wantID {
+					continue
+				}
+				if m := leadingIntRE.FindStringSubmatch(attr.Raw.String); len(m) > 1 {
+					if v, err := strconv.ParseFloat(m[1], 64); err == nil && v > 0 && v < 150 {
+						return round1(v), true
+					}
+				}
+				lowByte := float64(attr.Raw.Value & 0xff)
+				if lowByte > 0 && lowByte < 150 {
+					return round1(lowByte), true
+				}
+			}
+		}
+	}
+	return 0, false
+}
+
+func isStandbyText(s string) bool {
+	upper := strings.ToUpper(s)
+	// Guard against permission/open errors ever matching standby.
+	if strings.Contains(upper, "PERMISSION DENIED") || strings.Contains(upper, "OPERATION NOT PERMITTED") {
+		return false
+	}
+	return strings.Contains(upper, "STANDBY") || strings.Contains(upper, "SLEEP")
+}
+
+func isStandbyMessages(msgs []string) bool {
+	for _, m := range msgs {
+		if isStandbyText(m) {
+			return true
+		}
 	}
 	return false
 }

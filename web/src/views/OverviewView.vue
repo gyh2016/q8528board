@@ -351,8 +351,18 @@ function fmtTemp(t: number | null | undefined): string {
       </div>
 
       <p v-else class="text-xs text-slate-500 dark:text-slate-400">
-        暂未检测到可读硬盘温度节点（默认零特权自动探测内核 <code>nvme</code> / <code>drivetemp</code> hwmon 及可选 <code>/host/tmp/qnap8528_disks.json</code>；如需容器直读 SATA SMART，可在 <code>docker-compose.yml</code> 启用 <code>Q8528_DISK_SMARTCTL=true</code> 并只读挂载磁盘设备）。
+        暂未检测到可读硬盘温度节点（默认零特权自动探测内核 <code>nvme</code> / <code>drivetemp</code> hwmon 及可选 <code>/host/tmp/qnap8528_disks.json</code>；如需容器直读 SATA/NVMe SMART，可在 <code>docker-compose.yml</code> 启用 <code>Q8528_DISK_SMARTCTL=true</code> 并映射实际存在的磁盘设备）。
       </p>
+
+      <div
+        v-if="disksSnapshot?.warnings?.length"
+        role="status"
+        class="mt-2.5 space-y-1 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300"
+      >
+        <div v-for="(w, idx) in disksSnapshot.warnings" :key="idx">
+          ▲ {{ w }}
+        </div>
+      </div>
     </section>
 
     <!-- Real-time Dual-Axis Trend Chart -->

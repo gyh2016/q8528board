@@ -300,5 +300,6 @@ export interface DisksSnapshot {
   poll_interval_sec: number
   smartctl_enabled: boolean
   sources: string[]
+  warnings?: string[]
   updated_at: number
 }

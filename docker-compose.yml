@@ -26,11 +26,10 @@ services:
       Q8528_FAN_LOG: "/host/tmp/qnap8528_fan.log"
       Q8528_POLL_INTERVAL: "2s"
       Q8528_HISTORY_WINDOW: "15m"
-      # 硬盘测温：默认零特权自动读取 sysfs hwmon（nvme / drivetemp）及可选宿主机状态文件；
-      # 如需容器内直接调用 smartctl 测 SATA 休眠安全盘温，请设为 true 并按下方注释放行设备与 SYS_RAWIO。
+      # 硬盘测温：自动探测 sysfs hwmon、可选宿主机状态文件，并启用容器内休眠安全的 smartctl (-d sat -n standby)
       Q8528_DISK_POLL_INTERVAL: "60s"
       Q8528_DISK_STATE_FILE: "/host/tmp/qnap8528_disks.json"
-      Q8528_DISK_SMARTCTL: "false"
+      Q8528_DISK_SMARTCTL: "true"
     volumes:
       # 必须整挂 /sys:ro，避免单独挂载 /sys/class/hwmon 造成相对软链接断链（同时供 hardware VPD/EC 与 nvme/drivetemp 盘温只读使用）
       - /sys:/host/sys:ro
@@ -41,12 +40,15 @@ services:
       - /usr/local/qnap8528/fan.conf:/host/config/fan.conf:rw
       # 以只读目录方式挂载宿主机 /tmp，避免 NAS 重启后 Docker 早于 fan_ctrl.sh 启动导致单文件挂载误建目录
       - /tmp:/host/tmp:ro
-    # 可选：仅当开启 Q8528_DISK_SMARTCTL=true 时取消下方注释，用于读取 SATA 盘 SMART 温度（采用 -n standby 不唤醒休眠盘）
-    # cap_add:
-    #   - SYS_RAWIO
-    # devices:
-    #   - /dev/sata1:/dev/sata1:r
-    #   - /dev/sata2:/dev/sata2:r
-    #   - /dev/sata3:/dev/sata3:r
-    #   - /dev/sata4:/dev/sata4:r
+    # 容器内直读 SATA SMART 温度（自动附带 -d sat -n standby，不唤醒休眠盘）
+    cap_add:
+      - SYS_RAWIO     # SATA smartctl (SG_IO) 必需
+      # - SYS_ADMIN   # 仅当后续加装 M.2 NVMe 且通过 smartctl 读温时需要
+    devices:
+      - /dev/sata1:/dev/sata1:r
+      - /dev/sata2:/dev/sata2:r
+      - /dev/sata3:/dev/sata3:r
+      - /dev/sata4:/dev/sata4:r
+      # - /dev/nvme0n1:/dev/nvme0n1:r
+      # - /dev/nvme1n1:/dev/nvme1n1:r
     mem_limit: 64m
