@@ -12,6 +12,7 @@ type Config struct {
 	Addr             string
 	SysRoot          string
 	ProcRoot         string
+	DevRoot          string
 	LedsRoot         string
 	FanConf          string
 	FanLog           string
@@ -30,6 +31,7 @@ func Load(args []string) (Config, error) {
 		Addr:             envStr("Q8528_ADDR", ":8528"),
 		SysRoot:          envStr("Q8528_SYS_ROOT", "/host/sys"),
 		ProcRoot:         envStr("Q8528_PROC_ROOT", "/proc"),
+		DevRoot:          envStr("Q8528_DEV_ROOT", ""),
 		LedsRoot:         envStr("Q8528_LEDS_ROOT", "/host/leds"),
 		FanConf:          envStr("Q8528_FAN_CONF", "/host/config/fan.conf"),
 		FanLog:           envStr("Q8528_FAN_LOG", "/host/tmp/qnap8528_fan.log"),
@@ -45,6 +47,7 @@ func Load(args []string) (Config, error) {
 	fs.StringVar(&cfg.Addr, "addr", cfg.Addr, "HTTP listen address")
 	fs.StringVar(&cfg.SysRoot, "sys-root", cfg.SysRoot, "Mounted host /sys root path")
 	fs.StringVar(&cfg.ProcRoot, "proc-root", cfg.ProcRoot, "Host /proc root path for CPU/memory/diskstats")
+	fs.StringVar(&cfg.DevRoot, "dev-root", cfg.DevRoot, "Host /dev root path for smartctl dynamic disk discovery (auto: /host/dev if present, else /dev)")
 	fs.StringVar(&cfg.LedsRoot, "leds-root", cfg.LedsRoot, "Mounted writable qnap8528 LEDs directory")
 	fs.StringVar(&cfg.FanConf, "fan-conf", cfg.FanConf, "Path to fan.conf")
 	fs.StringVar(&cfg.FanLog, "fan-log", cfg.FanLog, "Path to host fan_ctrl.sh log file")

@@ -88,6 +88,7 @@ func main() {
 	hwSvc := hardware.NewService(hwReader)
 	diskSvc := disks.NewService(disks.Options{
 		SysRoot:      cfg.SysRoot,
+		DevRoot:      cfg.DevRoot,
 		StateFile:    cfg.DiskStateFile,
 		Smartctl:     cfg.DiskSmartctl,
 		PollInterval: cfg.DiskPollInterval,

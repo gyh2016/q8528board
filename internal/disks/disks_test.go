@@ -120,11 +120,20 @@ Temperature:                        48 Celsius
 }
 
 func TestDiscoverSmartctlDevicesAndSynologyArgs(t *testing.T) {
+	sysRoot := t.TempDir()
+	// Mark sdq as a removable USB stick (e.g. RR boot drive / front USB) so it is skipped.
+	_ = os.MkdirAll(filepath.Join(sysRoot, "block/sdq"), 0o755)
+	_ = os.WriteFile(filepath.Join(sysRoot, "block/sdq/removable"), []byte("1\n"), 0o644)
+	// Mark sda as a fixed non-USB disk so it is kept.
+	_ = os.MkdirAll(filepath.Join(sysRoot, "block/sda"), 0o755)
+	_ = os.WriteFile(filepath.Join(sysRoot, "block/sda/removable"), []byte("0\n"), 0o644)
+
 	got := discoverSmartctlDevices([]string{
-		"/dev/sata1", "/dev/sata1p1", "/dev/sata2", "/dev/sata2p3",
-		"/dev/nvme0", "/dev/nvme0n1", "/dev/nvme0n1p1", "/dev/nvme1",
-	})
-	want := []string{"/dev/nvme0n1", "/dev/nvme1", "/dev/sata1", "/dev/sata2"}
+		"/host/dev/sata1", "/host/dev/sata1p1", "/host/dev/sata2", "/host/dev/sata2p3",
+		"/host/dev/sda", "/host/dev/sdq",
+		"/host/dev/nvme0", "/host/dev/nvme0n1", "/host/dev/nvme0n1p1", "/host/dev/nvme1",
+	}, sysRoot)
+	want := []string{"/host/dev/nvme0n1", "/host/dev/nvme1", "/host/dev/sata1", "/host/dev/sata2", "/host/dev/sda"}
 	if len(got) != len(want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
@@ -134,8 +143,8 @@ func TestDiscoverSmartctlDevicesAndSynologyArgs(t *testing.T) {
 		}
 	}
 
-	// Synology /dev/sata1 MUST include -d sat
-	args := smartctlArgsForDevice("/dev/sata1", false)
+	// Synology /host/dev/sata1 MUST include -d sat
+	args := smartctlArgsForDevice("/host/dev/sata1", false)
 	hasSat := false
 	for i := 0; i < len(args)-1; i++ {
 		if args[i] == "-d" && args[i+1] == "sat" {
@@ -143,11 +152,11 @@ func TestDiscoverSmartctlDevicesAndSynologyArgs(t *testing.T) {
 		}
 	}
 	if !hasSat {
-		t.Fatalf("expected -d sat for /dev/sata1, got %v", args)
+		t.Fatalf("expected -d sat for /host/dev/sata1, got %v", args)
 	}
 
 	// NVMe MUST include -d nvme and omit -n standby
-	nvmeArgs := smartctlArgsForDevice("/dev/nvme0n1", false)
+	nvmeArgs := smartctlArgsForDevice("/host/dev/nvme0n1", false)
 	hasNVMe := false
 	for i := 0; i < len(nvmeArgs)-1; i++ {
 		if nvmeArgs[i] == "-d" && nvmeArgs[i+1] == "nvme" {
@@ -158,6 +167,6 @@ func TestDiscoverSmartctlDevicesAndSynologyArgs(t *testing.T) {
 		}
 	}
 	if !hasNVMe {
-		t.Fatalf("expected -d nvme for /dev/nvme0n1, got %v", nvmeArgs)
+		t.Fatalf("expected -d nvme for /host/dev/nvme0n1, got %v", nvmeArgs)
 	}
 }

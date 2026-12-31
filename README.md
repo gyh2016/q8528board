@@ -89,6 +89,7 @@ sudo docker compose pull && sudo docker compose up -d
 | `Q8528_ADDR` | `:8528` | HTTP 监听地址 |
 | `Q8528_SYS_ROOT` | `/host/sys` | 宿主机只读 `/sys` 挂载根目录（供 `hwmon`、EC/VPD、`nvme`/`drivetemp` 使用） |
 | `Q8528_PROC_ROOT` | `/proc` | 宿主机 `/proc` 根目录（读取 CPU 占用、内存占用与物理整盘读写速率） |
+| `Q8528_DEV_ROOT` | 自动（`/host/dev` 优先，否则 `/dev`） | 宿主机 `/dev` 只读挂载路径，配合 `device_cgroup_rules` 实现热插拔硬盘自动探测 |
 | `Q8528_LEDS_ROOT` | `/host/leds` | 独立并行挂载的可写 `qnap8528` LED 目录（未挂载则自动降级只读） |
 | `Q8528_FAN_CONF` | `/host/config/fan.conf` | 主 `fan.conf` 路径（备份同步由宿主机 `fan_ctrl.sh` 自动完成） |
 | `Q8528_FAN_LOG` | `/host/tmp/qnap8528_fan.log` | 宿主机 `fan_ctrl.sh` 日志路径（只读） |

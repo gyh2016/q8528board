@@ -21,18 +21,22 @@ services:
       TZ: Asia/Shanghai
       Q8528_ADDR: ":8528"
       Q8528_SYS_ROOT: "/host/sys"
+      Q8528_DEV_ROOT: "/host/dev"
       Q8528_LEDS_ROOT: "/host/leds"
       Q8528_FAN_CONF: "/host/config/fan.conf"
       Q8528_FAN_LOG: "/host/tmp/qnap8528_fan.log"
       Q8528_POLL_INTERVAL: "2s"
       Q8528_HISTORY_WINDOW: "15m"
-      # 硬盘测温：自动探测 sysfs hwmon、可选宿主机状态文件，并启用容器内休眠安全的 smartctl (-d sat -n standby)
+      # 硬盘测温：自动探测 sysfs hwmon、可选宿主机状态文件，并动态扫描 /host/dev 下全部 SATA/NVMe 整盘
       Q8528_DISK_POLL_INTERVAL: "60s"
       Q8528_DISK_STATE_FILE: "/host/tmp/qnap8528_disks.json"
       Q8528_DISK_SMARTCTL: "true"
     volumes:
       # 必须整挂 /sys:ro，避免单独挂载 /sys/class/hwmon 造成相对软链接断链（同时供 hardware VPD/EC 与 nvme/drivetemp 盘温只读使用）
       - /sys:/host/sys:ro
+      # 只读挂载宿主机 /dev 到独立路径 /host/dev（不干扰容器自身的 /dev/null 与 /dev/pts），
+      # 配合下方 device_cgroup_rules 实现插拔硬盘 / 加装 NVMe SSD 自动探测、无需修改 docker-compose.yml
+      - /dev:/host/dev:ro
       # 独立并行挂载 LED 目录（与 hwmon/pwm1 完全隔离，避免嵌套只读父路径引发的兼容性问题）
       - /sys/devices/platform/qnap8528/leds:/host/leds:rw
       # 仅挂载主配置文件 fan.conf；后端严格原地覆写（不 rename）以保留 inode，
@@ -40,15 +44,12 @@ services:
       - /usr/local/qnap8528/fan.conf:/host/config/fan.conf:rw
       # 以只读目录方式挂载宿主机 /tmp，避免 NAS 重启后 Docker 早于 fan_ctrl.sh 启动导致单文件挂载误建目录
       - /tmp:/host/tmp:ro
-    # 容器内直读 SATA SMART 温度（自动附带 -d sat -n standby，不唤醒休眠盘）
+    # 非特权动态测温权限：仅放行 SATA / NVMe 只读块设备（SATA 自动附带 -d sat -n standby，绝不唤醒休眠盘）
     cap_add:
       - SYS_RAWIO     # SATA smartctl (SG_IO) 必需
-      # - SYS_ADMIN   # 仅当后续加装 M.2 NVMe 且通过 smartctl 读温时需要
-    devices:
-      - /dev/sata1:/dev/sata1:r
-      - /dev/sata2:/dev/sata2:r
-      - /dev/sata3:/dev/sata3:r
-      - /dev/sata4:/dev/sata4:r
-      # - /dev/nvme0n1:/dev/nvme0n1:r
-      # - /dev/nvme1n1:/dev/nvme1n1:r
+      - SYS_ADMIN     # 预留给后续加装 M.2 NVMe SSD 时的 smartctl 读温
+    device_cgroup_rules:
+      - 'b 8:* r'     # 放行全部 SATA / SCSI 块设备（只读，含 sata1~4 及热插拔）
+      - 'b 65:* r'    # 放行扩展 SCSI 块设备（只读，预留）
+      - 'b 259:* r'   # 放行全部 NVMe 命名空间块设备（只读，如 nvme0n1、nvme1n1）
     mem_limit: 64m
