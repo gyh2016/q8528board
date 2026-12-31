@@ -5,10 +5,21 @@ import "context"
 // TelemetrySnapshot represents a single point-in-time hardware reading.
 // Nullable pointer fields distinguish "sensor unavailable" (null) from 0.
 type TelemetrySnapshot struct {
-	TS           int64        `json:"ts"`
-	Temperatures Temperatures `json:"temperatures"`
-	Fan          FanTelemetry `json:"fan"`
-	CPU          CPUTelemetry `json:"cpu"`
+	TS           int64           `json:"ts"`
+	Temperatures Temperatures    `json:"temperatures"`
+	Fan          FanTelemetry    `json:"fan"`
+	CPU          CPUTelemetry    `json:"cpu"`
+	System       SystemTelemetry `json:"system"`
+}
+
+// SystemTelemetry holds host-wide CPU utilization, memory usage, and physical disk I/O throughput.
+type SystemTelemetry struct {
+	CPUUsagePercent *float64 `json:"cpu_usage_percent"`
+	MemUsagePercent *float64 `json:"mem_usage_percent"`
+	MemUsedMB       *int64   `json:"mem_used_mb"`
+	MemTotalMB      *int64   `json:"mem_total_mb"`
+	DiskReadMBs     *float64 `json:"disk_read_mbs"`
+	DiskWriteMBs    *float64 `json:"disk_write_mbs"`
 }
 
 // Temperatures holds all temperature channels in degrees Celsius.

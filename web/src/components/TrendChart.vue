@@ -16,7 +16,13 @@ const visibleSeries = ref({
   cpuMax: false,
   sys: true,
   caseTemp: true,
+  hddMax: true,
+  nvmeMax: true,
   rpm: true,
+  cpuUsage: true,
+  memUsage: true,
+  diskRead: true,
+  diskWrite: true,
 })
 
 function togglePause() {
@@ -40,16 +46,25 @@ const points = computed(() => {
 })
 
 const W = 720
-const H = 240
-const PAD = { left: 46, right: 54, top: 18, bottom: 28 }
+const H = 228
+const H_SYS = 196
+const PAD = { left: 46, right: 56, top: 16, bottom: 26 }
 const PLOT_W = W - PAD.left - PAD.right
 const PLOT_H = H - PAD.top - PAD.bottom
+const PLOT_H_SYS = H_SYS - PAD.top - PAD.bottom
 
 const tempBounds = computed(() => {
   let maxT = 80
   let minT = 20
   for (const p of points.value) {
-    const vals = [p.temperatures.cpu_pkg, p.temperatures.cpu_max, p.temperatures.sys, p.temperatures.case]
+    const vals = [
+      p.temperatures.cpu_pkg,
+      p.temperatures.cpu_max,
+      p.temperatures.sys,
+      p.temperatures.case,
+      p.temperatures.hdd_max,
+      p.temperatures.nvme_max,
+    ]
     for (const v of vals) {
       if (v !== null) {
         if (v > maxT - 5) maxT = Math.ceil((v + 10) / 10) * 10
@@ -70,6 +85,20 @@ const rpmBounds = computed(() => {
   return { min: 0, max: maxR }
 })
 
+const diskIoBounds = computed(() => {
+  let maxMB = 40
+  for (const p of points.value) {
+    const r = p.system?.disk_read_mbs ?? 0
+    const w = p.system?.disk_write_mbs ?? 0
+    const peak = Math.max(r, w)
+    if (peak > maxMB * 0.85) {
+      if (peak <= 100) maxMB = Math.ceil((peak + 15) / 20) * 20
+      else maxMB = Math.ceil((peak + 40) / 50) * 50
+    }
+  }
+  return { min: 0, max: maxMB }
+})
+
 function xAt(index: number, total: number): number {
   if (total <= 1) return PAD.left + PLOT_W
   return PAD.left + (index / (total - 1)) * PLOT_W
@@ -85,6 +114,17 @@ function yRpm(v: number): number {
   const { min, max } = rpmBounds.value
   const ratio = (v - min) / Math.max(1, max - min)
   return PAD.top + PLOT_H - Math.max(0, Math.min(1, ratio)) * PLOT_H
+}
+
+function yPct(v: number): number {
+  const ratio = Math.max(0, Math.min(100, v)) / 100
+  return PAD.top + PLOT_H_SYS - ratio * PLOT_H_SYS
+}
+
+function yDiskIo(v: number): number {
+  const { min, max } = diskIoBounds.value
+  const ratio = (v - min) / Math.max(1, max - min)
+  return PAD.top + PLOT_H_SYS - Math.max(0, Math.min(1, ratio)) * PLOT_H_SYS
 }
 
 function buildPolyline(
@@ -105,7 +145,50 @@ const cpuPkgLine = computed(() => buildPolyline((s) => s.temperatures.cpu_pkg, y
 const cpuMaxLine = computed(() => buildPolyline((s) => s.temperatures.cpu_max, yTemp))
 const sysLine = computed(() => buildPolyline((s) => s.temperatures.sys, yTemp))
 const caseLine = computed(() => buildPolyline((s) => s.temperatures.case, yTemp))
+const hddMaxLine = computed(() => buildPolyline((s) => s.temperatures.hdd_max, yTemp))
+const nvmeMaxLine = computed(() => buildPolyline((s) => s.temperatures.nvme_max, yTemp))
 const rpmLine = computed(() => buildPolyline((s) => s.fan.rpm, yRpm))
+
+const cpuUsageLine = computed(() =>
+  buildPolyline((s) => s.system?.cpu_usage_percent ?? null, yPct),
+)
+const memUsageLine = computed(() =>
+  buildPolyline((s) => s.system?.mem_usage_percent ?? null, yPct),
+)
+const diskReadLine = computed(() =>
+  buildPolyline((s) => s.system?.disk_read_mbs ?? null, yDiskIo),
+)
+const diskWriteLine = computed(() =>
+  buildPolyline((s) => s.system?.disk_write_mbs ?? null, yDiskIo),
+)
+
+const hasHddData = computed(() => points.value.some((p) => p.temperatures.hdd_max !== null))
+const hasNvmeData = computed(() => points.value.some((p) => p.temperatures.nvme_max !== null))
+const hasSystemData = computed(() =>
+  points.value.some(
+    (p) =>
+      p.system?.cpu_usage_percent !== null && p.system?.cpu_usage_percent !== undefined ||
+      p.system?.mem_usage_percent !== null && p.system?.mem_usage_percent !== undefined ||
+      p.system?.disk_read_mbs !== null && p.system?.disk_read_mbs !== undefined ||
+      p.system?.disk_write_mbs !== null && p.system?.disk_write_mbs !== undefined,
+  ),
+)
+
+const sysYTicks = computed(() => {
+  const steps = 4
+  const io = diskIoBounds.value
+  const ticks = []
+  for (let i = 0; i <= steps; i++) {
+    const frac = i / steps
+    const y = PAD.top + PLOT_H_SYS * (1 - frac)
+    ticks.push({
+      y,
+      pctLabel: `${Math.round(frac * 100)}%`,
+      ioLabel: `${Math.round(io.min + (io.max - io.min) * frac)}`,
+    })
+  }
+  return ticks
+})
 
 const rpmArea = computed(() => {
   const line = rpmLine.value
@@ -187,6 +270,21 @@ function formatTime(ts: number): string {
 
 function fmtTemp(v: number | null): string {
   return v === null ? '--' : `${v.toFixed(1)}°C`
+}
+
+function fmtPct(v: number | null | undefined): string {
+  return v === null || v === undefined ? '--' : `${v.toFixed(1)}%`
+}
+
+function fmtMBs(v: number | null | undefined): string {
+  return v === null || v === undefined ? '--' : `${v.toFixed(1)} MB/s`
+}
+
+function fmtMemGB(usedMB: number | null | undefined, totalMB: number | null | undefined): string {
+  if (!totalMB) return ''
+  const u = ((usedMB ?? 0) / 1024).toFixed(1)
+  const t = (totalMB / 1024).toFixed(1)
+  return ` (${u}/${t} GB)`
 }
 </script>
 
@@ -337,6 +435,28 @@ function fmtTemp(v: number | null): string {
           :points="cpuMaxLine"
         />
 
+        <!-- HDD Max Temp (dash-dot rose) -->
+        <polyline
+          v-if="visibleSeries.hddMax && hddMaxLine"
+          fill="none"
+          stroke="#f43f5e"
+          stroke-width="1.7"
+          stroke-dasharray="5 2 1.5 2"
+          stroke-linejoin="round"
+          :points="hddMaxLine"
+        />
+
+        <!-- NVMe Max Temp (dashed teal) -->
+        <polyline
+          v-if="visibleSeries.nvmeMax && nvmeMaxLine"
+          fill="none"
+          stroke="#14b8a6"
+          stroke-width="1.7"
+          stroke-dasharray="3 2"
+          stroke-linejoin="round"
+          :points="nvmeMaxLine"
+        />
+
         <!-- CPU Package Temp (solid sky) -->
         <polyline
           v-if="visibleSeries.cpuPkg && cpuPkgLine"
@@ -389,29 +509,53 @@ function fmtTemp(v: number | null): string {
         </g>
       </svg>
 
-      <!-- Floating Readout Strip on Hover -->
+      <!-- Synchronized Hover Readout Strip (covers both Temp/Fan and CPU/Mem/Disk IO) -->
       <div
         v-if="hoveredPoint"
-        class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs tabular-nums dark:border-slate-700/80 dark:bg-slate-800/70"
+        class="mt-2 flex flex-col gap-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs tabular-nums dark:border-slate-700/80 dark:bg-slate-800/70"
       >
-        <span class="font-semibold text-slate-700 dark:text-slate-200">
-          {{ formatTime(hoveredPoint.ts) }}
-        </span>
-        <div class="flex flex-wrap gap-x-4 gap-y-1">
-          <span class="text-sky-600 dark:text-sky-400">CPU 封装 {{ fmtTemp(hoveredPoint.temperatures.cpu_pkg) }}</span>
-          <span class="text-amber-600 dark:text-amber-400">主板 {{ fmtTemp(hoveredPoint.temperatures.sys) }}</span>
-          <span class="text-purple-600 dark:text-purple-400">机箱 {{ fmtTemp(hoveredPoint.temperatures.case) }}</span>
-          <span class="text-emerald-600 dark:text-emerald-400">
-            风扇 {{ hoveredPoint.fan.rpm ?? '--' }} RPM · PWM {{ hoveredPoint.fan.pwm ?? '--' }}
-            ({{ hoveredPoint.fan.pwm_percent !== null ? hoveredPoint.fan.pwm_percent + '%' : '--' }})
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="font-semibold text-slate-700 dark:text-slate-200">
+            {{ formatTime(hoveredPoint.ts) }}
+          </span>
+          <div class="flex flex-wrap gap-x-3.5 gap-y-0.5">
+            <span class="text-sky-600 dark:text-sky-400">CPU 封装 {{ fmtTemp(hoveredPoint.temperatures.cpu_pkg) }}</span>
+            <span class="text-amber-600 dark:text-amber-400">主板 {{ fmtTemp(hoveredPoint.temperatures.sys) }}</span>
+            <span class="text-purple-600 dark:text-purple-400">机箱 {{ fmtTemp(hoveredPoint.temperatures.case) }}</span>
+            <span v-if="hoveredPoint.temperatures.hdd_max !== null" class="text-rose-600 dark:text-rose-400">
+              HDD {{ fmtTemp(hoveredPoint.temperatures.hdd_max) }}
+            </span>
+            <span v-if="hoveredPoint.temperatures.nvme_max !== null" class="text-teal-600 dark:text-teal-400">
+              NVMe {{ fmtTemp(hoveredPoint.temperatures.nvme_max) }}
+            </span>
+            <span class="text-emerald-600 dark:text-emerald-400">
+              风扇 {{ hoveredPoint.fan.rpm ?? '--' }} RPM · PWM {{ hoveredPoint.fan.pwm ?? '--' }}
+            </span>
+          </div>
+        </div>
+        <div
+          v-if="hoveredPoint.system"
+          class="flex flex-wrap justify-end gap-x-3.5 gap-y-0.5 border-t border-slate-200/70 pt-1 dark:border-slate-700/70"
+        >
+          <span class="text-indigo-600 dark:text-indigo-400">
+            CPU 占用 {{ fmtPct(hoveredPoint.system.cpu_usage_percent) }}
+          </span>
+          <span class="text-violet-600 dark:text-violet-400">
+            内存 {{ fmtPct(hoveredPoint.system.mem_usage_percent) }}{{ fmtMemGB(hoveredPoint.system.mem_used_mb, hoveredPoint.system.mem_total_mb) }}
+          </span>
+          <span class="text-cyan-600 dark:text-cyan-400">
+            硬盘读 {{ fmtMBs(hoveredPoint.system.disk_read_mbs) }}
+          </span>
+          <span class="text-orange-600 dark:text-orange-400">
+            硬盘写 {{ fmtMBs(hoveredPoint.system.disk_write_mbs) }}
           </span>
         </div>
       </div>
     </div>
 
-    <!-- Clickable Legend Filters -->
+    <!-- Clickable Legend Filters (Temp & Fan) -->
     <div class="mt-3 flex flex-wrap items-center gap-2 text-xs">
-      <span class="text-[11px] text-slate-400">显示曲线：</span>
+      <span class="text-[11px] text-slate-400">温控曲线：</span>
       <button
         type="button"
         :aria-pressed="visibleSeries.cpuPkg"
@@ -485,6 +629,44 @@ function fmtTemp(v: number | null): string {
         机箱 CASE
       </button>
       <button
+        v-if="hasHddData"
+        type="button"
+        :aria-pressed="visibleSeries.hddMax"
+        class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 transition"
+        :class="
+          visibleSeries.hddMax
+            ? 'border-rose-500/45 bg-rose-500/12 font-medium text-rose-700 hover:bg-rose-500/20 dark:text-rose-300'
+            : 'border-slate-200 bg-slate-50/70 text-slate-400 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800'
+        "
+        @click="visibleSeries.hddMax = !visibleSeries.hddMax"
+      >
+        <span
+          class="inline-flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border text-[10px]"
+          :class="visibleSeries.hddMax ? 'border-rose-500 bg-rose-500 text-white' : 'border-slate-300 dark:border-slate-600'"
+        >{{ visibleSeries.hddMax ? '✓' : '' }}</span>
+        <span class="inline-block w-3.5 border-t-2 border-dashed border-rose-500"></span>
+        HDD 最高
+      </button>
+      <button
+        v-if="hasNvmeData"
+        type="button"
+        :aria-pressed="visibleSeries.nvmeMax"
+        class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 transition"
+        :class="
+          visibleSeries.nvmeMax
+            ? 'border-teal-500/45 bg-teal-500/12 font-medium text-teal-700 hover:bg-teal-500/20 dark:text-teal-300'
+            : 'border-slate-200 bg-slate-50/70 text-slate-400 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800'
+        "
+        @click="visibleSeries.nvmeMax = !visibleSeries.nvmeMax"
+      >
+        <span
+          class="inline-flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border text-[10px]"
+          :class="visibleSeries.nvmeMax ? 'border-teal-500 bg-teal-500 text-white' : 'border-slate-300 dark:border-slate-600'"
+        >{{ visibleSeries.nvmeMax ? '✓' : '' }}</span>
+        <span class="inline-block w-3.5 border-t-2 border-dotted border-teal-500"></span>
+        NVMe 最高
+      </button>
+      <button
         type="button"
         :aria-pressed="visibleSeries.rpm"
         class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 transition"
@@ -502,6 +684,231 @@ function fmtTemp(v: number | null): string {
         <span class="inline-block w-3.5 border-t-2 border-emerald-500"></span>
         风扇 RPM（右轴）
       </button>
+    </div>
+
+    <!-- Synchronized Panel 2: CPU Usage %, Memory Usage %, Disk Read/Write MB/s -->
+    <div
+      v-if="points.length > 0 && hasSystemData"
+      class="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800"
+    >
+      <div class="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+        <h3 class="text-xs font-semibold text-slate-800 dark:text-slate-200">
+          系统负载与硬盘读写
+        </h3>
+        <span class="text-[11px] text-slate-500 dark:text-slate-400">
+          左轴 CPU / 内存占用 (%) · 右轴物理整盘读/写速率 (MB/s)
+        </span>
+      </div>
+
+      <svg
+        :viewBox="`0 0 ${W} ${H_SYS}`"
+        class="block h-auto w-full select-none touch-none"
+        role="img"
+        aria-label="实时 CPU 占用、内存占用与硬盘读写速率折线图"
+        @pointermove="onPointerMove"
+        @pointerleave="onPointerLeave"
+      >
+        <g v-for="tick in sysYTicks" :key="'sys-' + tick.y">
+          <line
+            :x1="PAD.left"
+            :y1="tick.y"
+            :x2="PAD.left + PLOT_W"
+            :y2="tick.y"
+            class="stroke-slate-200 dark:stroke-slate-800"
+            stroke-width="1"
+          />
+          <text
+            :x="PAD.left - 6"
+            :y="tick.y + 3.5"
+            text-anchor="end"
+            class="fill-slate-400 dark:fill-slate-500"
+            font-size="10.5"
+          >
+            {{ tick.pctLabel }}
+          </text>
+          <text
+            :x="PAD.left + PLOT_W + 6"
+            :y="tick.y + 3.5"
+            text-anchor="start"
+            class="fill-cyan-600/80 dark:fill-cyan-400/80"
+            font-size="10.5"
+          >
+            {{ tick.ioLabel }}
+          </text>
+        </g>
+
+        <g v-for="xt in xTicks" :key="'sys-x-' + xt.x + xt.label">
+          <text
+            :x="xt.x"
+            :y="H_SYS - 7"
+            text-anchor="middle"
+            class="fill-slate-400 dark:fill-slate-500"
+            font-size="10"
+          >
+            {{ xt.label }}
+          </text>
+        </g>
+
+        <!-- Disk Write MB/s (dashed orange, right axis) -->
+        <polyline
+          v-if="visibleSeries.diskWrite && diskWriteLine"
+          fill="none"
+          stroke="#f97316"
+          stroke-width="1.8"
+          stroke-dasharray="5 3"
+          stroke-linejoin="round"
+          :points="diskWriteLine"
+        />
+
+        <!-- Disk Read MB/s (solid cyan, right axis) -->
+        <polyline
+          v-if="visibleSeries.diskRead && diskReadLine"
+          fill="none"
+          stroke="#06b6d4"
+          stroke-width="1.8"
+          stroke-linejoin="round"
+          :points="diskReadLine"
+        />
+
+        <!-- Memory Usage % (dashed violet, left axis) -->
+        <polyline
+          v-if="visibleSeries.memUsage && memUsageLine"
+          fill="none"
+          stroke="#8b5cf6"
+          stroke-width="1.9"
+          stroke-dasharray="6 3"
+          stroke-linejoin="round"
+          :points="memUsageLine"
+        />
+
+        <!-- CPU Usage % (solid indigo, left axis) -->
+        <polyline
+          v-if="visibleSeries.cpuUsage && cpuUsageLine"
+          fill="none"
+          stroke="#6366f1"
+          stroke-width="2.1"
+          stroke-linejoin="round"
+          :points="cpuUsageLine"
+        />
+
+        <!-- Synchronized Crosshair & Highlight Dots -->
+        <g v-if="hoveredPoint">
+          <line
+            :x1="hoveredX"
+            :y1="PAD.top"
+            :x2="hoveredX"
+            :y2="PAD.top + PLOT_H_SYS"
+            class="stroke-slate-400 dark:stroke-slate-500"
+            stroke-dasharray="3 3"
+            stroke-width="1"
+          />
+          <circle
+            v-if="visibleSeries.cpuUsage && hoveredPoint.system?.cpu_usage_percent !== null && hoveredPoint.system?.cpu_usage_percent !== undefined"
+            :cx="hoveredX"
+            :cy="yPct(hoveredPoint.system.cpu_usage_percent)"
+            r="3.6"
+            fill="#6366f1"
+          />
+          <circle
+            v-if="visibleSeries.memUsage && hoveredPoint.system?.mem_usage_percent !== null && hoveredPoint.system?.mem_usage_percent !== undefined"
+            :cx="hoveredX"
+            :cy="yPct(hoveredPoint.system.mem_usage_percent)"
+            r="3.4"
+            fill="#8b5cf6"
+          />
+          <circle
+            v-if="visibleSeries.diskRead && hoveredPoint.system?.disk_read_mbs !== null && hoveredPoint.system?.disk_read_mbs !== undefined"
+            :cx="hoveredX"
+            :cy="yDiskIo(hoveredPoint.system.disk_read_mbs)"
+            r="3.4"
+            fill="#06b6d4"
+          />
+          <circle
+            v-if="visibleSeries.diskWrite && hoveredPoint.system?.disk_write_mbs !== null && hoveredPoint.system?.disk_write_mbs !== undefined"
+            :cx="hoveredX"
+            :cy="yDiskIo(hoveredPoint.system.disk_write_mbs)"
+            r="3.4"
+            fill="#f97316"
+          />
+        </g>
+      </svg>
+
+      <!-- Legend Filters for System Load & Disk IO -->
+      <div class="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
+        <span class="text-[11px] text-slate-400">负载与 I/O：</span>
+        <button
+          type="button"
+          :aria-pressed="visibleSeries.cpuUsage"
+          class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 transition"
+          :class="
+            visibleSeries.cpuUsage
+              ? 'border-indigo-500/45 bg-indigo-500/12 font-medium text-indigo-700 hover:bg-indigo-500/20 dark:text-indigo-300'
+              : 'border-slate-200 bg-slate-50/70 text-slate-400 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800'
+          "
+          @click="visibleSeries.cpuUsage = !visibleSeries.cpuUsage"
+        >
+          <span
+            class="inline-flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border text-[10px]"
+            :class="visibleSeries.cpuUsage ? 'border-indigo-500 bg-indigo-500 text-white' : 'border-slate-300 dark:border-slate-600'"
+          >{{ visibleSeries.cpuUsage ? '✓' : '' }}</span>
+          <span class="inline-block w-3.5 border-t-2 border-indigo-500"></span>
+          CPU 占用 %
+        </button>
+        <button
+          type="button"
+          :aria-pressed="visibleSeries.memUsage"
+          class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 transition"
+          :class="
+            visibleSeries.memUsage
+              ? 'border-violet-500/45 bg-violet-500/12 font-medium text-violet-700 hover:bg-violet-500/20 dark:text-violet-300'
+              : 'border-slate-200 bg-slate-50/70 text-slate-400 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800'
+          "
+          @click="visibleSeries.memUsage = !visibleSeries.memUsage"
+        >
+          <span
+            class="inline-flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border text-[10px]"
+            :class="visibleSeries.memUsage ? 'border-violet-500 bg-violet-500 text-white' : 'border-slate-300 dark:border-slate-600'"
+          >{{ visibleSeries.memUsage ? '✓' : '' }}</span>
+          <span class="inline-block w-3.5 border-t-2 border-dashed border-violet-500"></span>
+          内存占用 %
+        </button>
+        <button
+          type="button"
+          :aria-pressed="visibleSeries.diskRead"
+          class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 transition"
+          :class="
+            visibleSeries.diskRead
+              ? 'border-cyan-500/45 bg-cyan-500/12 font-medium text-cyan-700 hover:bg-cyan-500/20 dark:text-cyan-300'
+              : 'border-slate-200 bg-slate-50/70 text-slate-400 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800'
+          "
+          @click="visibleSeries.diskRead = !visibleSeries.diskRead"
+        >
+          <span
+            class="inline-flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border text-[10px]"
+            :class="visibleSeries.diskRead ? 'border-cyan-500 bg-cyan-500 text-white' : 'border-slate-300 dark:border-slate-600'"
+          >{{ visibleSeries.diskRead ? '✓' : '' }}</span>
+          <span class="inline-block w-3.5 border-t-2 border-cyan-500"></span>
+          硬盘读取 MB/s（右轴）
+        </button>
+        <button
+          type="button"
+          :aria-pressed="visibleSeries.diskWrite"
+          class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 transition"
+          :class="
+            visibleSeries.diskWrite
+              ? 'border-orange-500/45 bg-orange-500/12 font-medium text-orange-700 hover:bg-orange-500/20 dark:text-orange-300'
+              : 'border-slate-200 bg-slate-50/70 text-slate-400 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800'
+          "
+          @click="visibleSeries.diskWrite = !visibleSeries.diskWrite"
+        >
+          <span
+            class="inline-flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border text-[10px]"
+            :class="visibleSeries.diskWrite ? 'border-orange-500 bg-orange-500 text-white' : 'border-slate-300 dark:border-slate-600'"
+          >{{ visibleSeries.diskWrite ? '✓' : '' }}</span>
+          <span class="inline-block w-3.5 border-t-2 border-dashed border-orange-500"></span>
+          硬盘写入 MB/s（右轴）
+        </button>
+      </div>
     </div>
   </section>
 </template>

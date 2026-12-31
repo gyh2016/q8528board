@@ -13,16 +13,18 @@ import (
 // Provider reads live TS-466C hardware sensors exclusively via read-only sysfs.
 // It NEVER writes to pwm1, pwm1_enable, or any hwmon node.
 type Provider struct {
-	sysRoot string
+	sysRoot   string
+	procStats *ProcStatsReader
 
 	mu     sync.Mutex
 	cached hwmonPaths
 }
 
-// NewProvider creates a read-only sysfs HardwareProvider rooted at sysRoot (e.g. /host/sys).
-func NewProvider(sysRoot string) *Provider {
+// NewProvider creates a read-only sysfs + /proc HardwareProvider.
+func NewProvider(sysRoot, procRoot string) *Provider {
 	return &Provider{
-		sysRoot: sysRoot,
+		sysRoot:   sysRoot,
+		procStats: NewProcStatsReader(procRoot),
 	}
 }
 
@@ -120,6 +122,10 @@ func (p *Provider) ReadTelemetry(_ context.Context) (platform.TelemetrySnapshot,
 
 	if throttle, ok := readInt64(p.throttlePath()); ok {
 		snap.CPU.PackageThrottleCount = throttle
+	}
+
+	if p.procStats != nil {
+		snap.System = p.procStats.Read(time.Now())
 	}
 
 	return snap, nil

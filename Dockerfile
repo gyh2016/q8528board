@@ -26,9 +26,9 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" \
     -o /out/q8528board ./cmd/q8528board
 
-# Stage 3: Minimal runtime image (~14-18 MB)
+# Stage 3: Minimal runtime image (~16-20 MB; smartmontools included for optional low-freq disk SMART polling)
 FROM alpine:3.21
-RUN apk add --no-cache tzdata
+RUN apk add --no-cache tzdata smartmontools
 
 COPY --from=backend /out/q8528board /usr/local/bin/q8528board
 

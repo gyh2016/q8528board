@@ -44,7 +44,7 @@ func TestSysfsDynamicHwmonDiscoveryAndFiltering(t *testing.T) {
 
 	writeSysFile(t, filepath.Join(root, "devices/system/cpu/cpu0/thermal_throttle/package_throttle_count"), "3")
 
-	p := NewProvider(root)
+	p := NewProvider(root, t.TempDir())
 	caps := p.ProbeCapabilities(context.Background())
 	if !caps.CoretempDetected || !caps.Qnap8528HwmonDetected || !caps.FanFaultSupported || !caps.PWMEnableSupported || !caps.ThrottleCountSupported {
 		t.Fatalf("unexpected caps: %+v", caps)

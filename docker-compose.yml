@@ -21,18 +21,32 @@ services:
       TZ: Asia/Shanghai
       Q8528_ADDR: ":8528"
       Q8528_SYS_ROOT: "/host/sys"
+      Q8528_LEDS_ROOT: "/host/leds"
       Q8528_FAN_CONF: "/host/config/fan.conf"
       Q8528_FAN_LOG: "/host/tmp/qnap8528_fan.log"
       Q8528_POLL_INTERVAL: "2s"
       Q8528_HISTORY_WINDOW: "15m"
+      # 硬盘测温：默认零特权自动读取 sysfs hwmon（nvme / drivetemp）及可选宿主机状态文件；
+      # 如需容器内直接调用 smartctl 测 SATA 休眠安全盘温，请设为 true 并按下方注释放行设备与 SYS_RAWIO。
+      Q8528_DISK_POLL_INTERVAL: "60s"
+      Q8528_DISK_STATE_FILE: "/host/tmp/qnap8528_disks.json"
+      Q8528_DISK_SMARTCTL: "false"
     volumes:
-      # 必须整挂 /sys:ro，避免单独挂载 /sys/class/hwmon 造成相对软链接断链
+      # 必须整挂 /sys:ro，避免单独挂载 /sys/class/hwmon 造成相对软链接断链（同时供 hardware VPD/EC 与 nvme/drivetemp 盘温只读使用）
       - /sys:/host/sys:ro
+      # 独立并行挂载 LED 目录（与 hwmon/pwm1 完全隔离，避免嵌套只读父路径引发的兼容性问题）
+      - /sys/devices/platform/qnap8528/leds:/host/leds:rw
       # 仅挂载主配置文件 fan.conf；后端严格原地覆写（不 rename）以保留 inode，
       # 宿主机 fan_ctrl.sh 热加载后会自动去重同步备份至 /volume1/Backup/qnap8528/fan.conf
       - /usr/local/qnap8528/fan.conf:/host/config/fan.conf:rw
       # 以只读目录方式挂载宿主机 /tmp，避免 NAS 重启后 Docker 早于 fan_ctrl.sh 启动导致单文件挂载误建目录
       - /tmp:/host/tmp:ro
-      # Phase 2（灯光控制）预留挂载位，后续版本启用时取消注释即可：
-      # - /sys/devices/platform/qnap8528/leds:/host/leds:rw
+    # 可选：仅当开启 Q8528_DISK_SMARTCTL=true 时取消下方注释，用于读取 SATA 盘 SMART 温度（采用 -n standby 不唤醒休眠盘）
+    # cap_add:
+    #   - SYS_RAWIO
+    # devices:
+    #   - /dev/sata1:/dev/sata1:r
+    #   - /dev/sata2:/dev/sata2:r
+    #   - /dev/sata3:/dev/sata3:r
+    #   - /dev/sata4:/dev/sata4:r
     mem_limit: 64m

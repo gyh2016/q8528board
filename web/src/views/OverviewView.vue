@@ -1,20 +1,49 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { fetchFanConfig } from '../api/client'
+import { fetchFanConfig, refreshDisks, setNightMode } from '../api/client'
 import type { FanConfigResponse } from '../api/types'
 import AlertBanners from '../components/AlertBanners.vue'
 import TrendChart from '../components/TrendChart.vue'
-import { onFanConfigUpdated, useTelemetry } from '../composables/useTelemetry'
+import {
+  onFanConfigUpdated,
+  setDisksSnapshot,
+  setLEDSnapshot,
+  useTelemetry,
+} from '../composables/useTelemetry'
 
-const { latest, history } = useTelemetry()
+const { latest, history, ledSnapshot, disksSnapshot } = useTelemetry()
 const fanConfig = ref<FanConfigResponse | null>(null)
+const diskRefreshing = ref(false)
+const nightBusy = ref(false)
 
 async function loadFanSummary() {
   try {
     fanConfig.value = await fetchFanConfig()
   } catch {
     // Non-fatal if fan.conf is not mounted yet
+  }
+}
+
+async function handleRefreshDisks() {
+  if (diskRefreshing.value) return
+  diskRefreshing.value = true
+  try {
+    const snap = await refreshDisks()
+    setDisksSnapshot(snap)
+  } finally {
+    diskRefreshing.value = false
+  }
+}
+
+async function handleQuickNightToggle() {
+  if (!ledSnapshot.value?.writable || nightBusy.value) return
+  nightBusy.value = true
+  try {
+    const snap = await setNightMode(!ledSnapshot.value.night_mode)
+    setLEDSnapshot(snap)
+  } finally {
+    nightBusy.value = false
   }
 }
 
@@ -173,13 +202,37 @@ function fmtTemp(t: number | null | undefined): string {
           </div>
         </div>
 
-        <div class="text-xs text-slate-500 dark:text-slate-400">
-          <template v-if="latest?.temperatures.hdd_max !== null && latest?.temperatures.hdd_max !== undefined">
-            硬盘最高 {{ latest.temperatures.hdd_max.toFixed(1) }}°C
-          </template>
-          <template v-else>
-            SATA/NVMe 盘温：后续扩展位
-          </template>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+          <span class="tabular-nums">
+            <template v-if="latest?.temperatures.hdd_max !== null && latest?.temperatures.hdd_max !== undefined">
+              HDD {{ latest.temperatures.hdd_max.toFixed(1) }}°C
+            </template>
+            <template v-if="latest?.temperatures.nvme_max !== null && latest?.temperatures.nvme_max !== undefined">
+              <template v-if="latest?.temperatures.hdd_max !== null && latest?.temperatures.hdd_max !== undefined"> · </template>
+              NVMe {{ latest.temperatures.nvme_max.toFixed(1) }}°C
+            </template>
+            <template
+              v-if="
+                (latest?.temperatures.hdd_max === null || latest?.temperatures.hdd_max === undefined) &&
+                (latest?.temperatures.nvme_max === null || latest?.temperatures.nvme_max === undefined)
+              "
+            >
+              硬盘温度见下方列表
+            </template>
+          </span>
+          <button
+            v-if="ledSnapshot?.writable"
+            type="button"
+            :disabled="nightBusy"
+            class="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 transition hover:bg-slate-100 disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            @click="handleQuickNightToggle"
+          >
+            {{
+              ledSnapshot.night_mode
+                ? `☀ 恢复面板灯 (${ledSnapshot.last_non_zero_brightness}%)`
+                : '☾ 夜间熄灯'
+            }}
+          </button>
         </div>
       </article>
 
@@ -222,6 +275,85 @@ function fmtTemp(t: number | null | undefined): string {
         </div>
       </article>
     </div>
+
+    <!-- Disk Temperatures Section (Zero-priv hwmon + optional host file / standby-safe smartctl) -->
+    <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/75">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">硬盘温度（SATA / NVMe）</h2>
+          <span
+            v-if="disksSnapshot?.hdd_max !== null && disksSnapshot?.hdd_max !== undefined"
+            class="inline-flex rounded-full border border-rose-500/35 bg-rose-500/10 px-2 py-0.5 text-[11px] font-medium tabular-nums text-rose-700 dark:text-rose-300"
+          >
+            HDD 最高 {{ disksSnapshot.hdd_max.toFixed(1) }}°C
+          </span>
+          <span
+            v-if="disksSnapshot?.nvme_max !== null && disksSnapshot?.nvme_max !== undefined"
+            class="inline-flex rounded-full border border-teal-500/35 bg-teal-500/10 px-2 py-0.5 text-[11px] font-medium tabular-nums text-teal-700 dark:text-teal-300"
+          >
+            NVMe 最高 {{ disksSnapshot.nvme_max.toFixed(1) }}°C
+          </span>
+        </div>
+
+        <div class="flex items-center gap-2 text-xs">
+          <span v-if="disksSnapshot?.sources?.length" class="text-[11px] text-slate-400">
+            来源：{{ disksSnapshot.sources.join(' + ') }} · 每 {{ disksSnapshot.poll_interval_sec }}s
+          </span>
+          <button
+            type="button"
+            :disabled="diskRefreshing"
+            class="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-100 disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+            @click="handleRefreshDisks"
+          >
+            {{ diskRefreshing ? '采集中...' : '↻ 刷新盘温' }}
+          </button>
+        </div>
+      </div>
+
+      <div
+        v-if="disksSnapshot && disksSnapshot.items.length > 0"
+        class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3"
+      >
+        <div
+          v-for="disk in disksSnapshot.items"
+          :key="disk.device"
+          class="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-950/50"
+        >
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-100">
+              <code class="font-mono">{{ disk.device }}</code>
+              <span class="rounded bg-slate-200/80 px-1.5 py-0.2 text-[10px] uppercase text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                {{ disk.kind }}
+              </span>
+            </div>
+            <div class="truncate text-[11px] text-slate-400">
+              {{ disk.model || disk.source }}
+            </div>
+          </div>
+
+          <div class="shrink-0 text-right tabular-nums">
+            <span
+              v-if="disk.standby"
+              class="inline-flex rounded-full border border-indigo-500/35 bg-indigo-500/10 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:text-indigo-300"
+            >
+              ☾ 休眠
+            </span>
+            <span
+              v-else-if="disk.temp_c !== null"
+              class="text-base font-bold"
+              :class="disk.temp_c >= 55 ? 'text-rose-600 dark:text-rose-400' : disk.temp_c >= 45 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-slate-100'"
+            >
+              {{ disk.temp_c.toFixed(1) }}<span class="ml-0.5 text-[11px] font-normal text-slate-400">°C</span>
+            </span>
+            <span v-else class="text-slate-400">--</span>
+          </div>
+        </div>
+      </div>
+
+      <p v-else class="text-xs text-slate-500 dark:text-slate-400">
+        暂未检测到可读硬盘温度节点（默认零特权自动探测内核 <code>nvme</code> / <code>drivetemp</code> hwmon 及可选 <code>/host/tmp/qnap8528_disks.json</code>；如需容器直读 SATA SMART，可在 <code>docker-compose.yml</code> 启用 <code>Q8528_DISK_SMARTCTL=true</code> 并只读挂载磁盘设备）。
+      </p>
+    </section>
 
     <!-- Real-time Dual-Axis Trend Chart -->
     <TrendChart :items="history" />

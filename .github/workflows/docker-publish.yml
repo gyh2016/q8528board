@@ -15,9 +15,12 @@ env:
   REGISTRY: ghcr.io
 
 jobs:
-  test:
-    name: Test Backend & Frontend
+  build-and-publish:
+    name: Test, Build & Push linux/amd64 Image to GHCR
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -49,17 +52,6 @@ jobs:
 
       - name: Verify linux/amd64 Go build with embedded frontend
         run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /tmp/q8528board ./cmd/q8528board
-
-  publish:
-    name: Build & Push linux/amd64 Image to GHCR
-    needs: test
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3

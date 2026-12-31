@@ -1,9 +1,17 @@
 import { ref } from 'vue'
-import { fetchCurrentTelemetry, fetchFanTest, fetchTelemetryHistory } from '../api/client'
+import {
+  fetchCurrentTelemetry,
+  fetchDisks,
+  fetchFanTest,
+  fetchLEDs,
+  fetchTelemetryHistory,
+} from '../api/client'
 import type {
+  DisksSnapshot,
   FanConfigUpdatedEvent,
   FanLogAppendEvent,
   FanTestStatus,
+  LEDSnapshot,
   TelemetrySnapshot,
 } from '../api/types'
 
@@ -16,6 +24,8 @@ const history = ref<TelemetrySnapshot[]>([])
 const connectionState = ref<ConnectionState>('connecting')
 const lastConfigEvent = ref<FanConfigUpdatedEvent | null>(null)
 const activeFanTest = ref<FanTestStatus>({ active: false })
+const ledSnapshot = ref<LEDSnapshot | null>(null)
+const disksSnapshot = ref<DisksSnapshot | null>(null)
 
 type LogListener = (evt: FanLogAppendEvent) => void
 type ConfigListener = (evt: FanConfigUpdatedEvent) => void
@@ -31,6 +41,14 @@ let eventSource: EventSource | null = null
 export function setFanTestStatus(st: FanTestStatus) {
   activeFanTest.value = st
   testListeners.forEach((fn) => fn(st))
+}
+
+export function setLEDSnapshot(snap: LEDSnapshot) {
+  ledSnapshot.value = snap
+}
+
+export function setDisksSnapshot(snap: DisksSnapshot) {
+  disksSnapshot.value = snap
 }
 
 function pushSnapshot(snap: TelemetrySnapshot) {
@@ -53,11 +71,15 @@ async function initStream() {
   connectionState.value = 'connecting'
 
   try {
-    const [items, testSt] = await Promise.all([
+    const [items, testSt, ledSt, diskSt] = await Promise.all([
       fetchTelemetryHistory(900),
       fetchFanTest().catch(() => ({ active: false } as FanTestStatus)),
+      fetchLEDs().catch(() => null),
+      fetchDisks().catch(() => null),
     ])
     activeFanTest.value = testSt
+    if (ledSt) ledSnapshot.value = ledSt
+    if (diskSt) disksSnapshot.value = diskSt
     if (items.length > 0) {
       history.value = items.slice(-MAX_POINTS)
       latest.value = items[items.length - 1]
@@ -126,6 +148,24 @@ function connectSSE() {
       // ignore
     }
   })
+
+  es.addEventListener('led_updated', (e) => {
+    try {
+      const snap = JSON.parse((e as MessageEvent).data) as LEDSnapshot
+      ledSnapshot.value = snap
+    } catch {
+      // ignore
+    }
+  })
+
+  es.addEventListener('disks_updated', (e) => {
+    try {
+      const snap = JSON.parse((e as MessageEvent).data) as DisksSnapshot
+      disksSnapshot.value = snap
+    } catch {
+      // ignore
+    }
+  })
 }
 
 export function onFanLogAppend(fn: LogListener): () => void {
@@ -154,5 +194,7 @@ export function useTelemetry() {
     connectionState,
     lastConfigEvent,
     activeFanTest,
+    ledSnapshot,
+    disksSnapshot,
   }
 }

@@ -3,13 +3,19 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { useSystemInfo } from './composables/useSystemInfo'
 import { useTelemetry } from './composables/useTelemetry'
-import { useTheme } from './composables/useTheme'
+import { useTheme, type ThemePreference } from './composables/useTheme'
 import { getActiveModules } from './modules/registry'
 
 const route = useRoute()
 const { systemInfo, isMock } = useSystemInfo()
 const { latest, connectionState, activeFanTest } = useTelemetry()
-const { preference, cycleTheme } = useTheme()
+const { preference, setTheme } = useTheme()
+
+const themeOptions: { value: ThemePreference; icon: string; label: string; shortLabel: string }[] = [
+  { value: 'system', icon: '◐', label: '跟随系统', shortLabel: '自动' },
+  { value: 'light', icon: '☀', label: '亮色', shortLabel: '亮' },
+  { value: 'dark', icon: '☾', label: '暗色', shortLabel: '暗' },
+]
 
 const nowMs = ref(Date.now())
 let clockTimer: number | null = null
@@ -53,18 +59,6 @@ const hasGlobalAlert = computed(
     latest.value?.fan.fault === true ||
     (latest.value?.cpu.package_throttle_count ?? 0) > 0,
 )
-
-const themeIcon = computed(() => {
-  if (preference.value === 'dark') return '☾'
-  if (preference.value === 'light') return '☀'
-  return '◐'
-})
-
-const themeLabel = computed(() => {
-  if (preference.value === 'dark') return '暗色'
-  if (preference.value === 'light') return '亮色'
-  return '跟随系统'
-})
 </script>
 
 <template>
@@ -168,15 +162,31 @@ const themeLabel = computed(() => {
             {{ connectionState === 'connected' ? 'SSE 实时' : '重连中' }}
           </span>
 
-          <button
-            type="button"
-            title="点击切换暗色 / 亮色 / 跟随系统主题"
-            class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 font-medium text-slate-700 shadow-2xs transition hover:border-slate-400 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200 dark:hover:border-slate-600 dark:hover:bg-slate-800"
-            @click="cycleTheme"
+          <div
+            role="radiogroup"
+            aria-label="页面主题模式"
+            class="inline-flex overflow-hidden rounded-lg border border-slate-200 bg-slate-50 shadow-2xs dark:border-slate-700 dark:bg-slate-800/80"
           >
-            <span aria-hidden="true">{{ themeIcon }}</span>
-            <span>{{ themeLabel }}</span>
-          </button>
+            <button
+              v-for="opt in themeOptions"
+              :key="opt.value"
+              type="button"
+              role="radio"
+              :aria-checked="preference === opt.value"
+              :title="opt.label"
+              class="inline-flex items-center gap-1 border-l border-slate-200 px-2 py-1 font-medium transition first:border-l-0 dark:border-slate-700"
+              :class="
+                preference === opt.value
+                  ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-700/70'
+              "
+              @click="setTheme(opt.value)"
+            >
+              <span aria-hidden="true">{{ opt.icon }}</span>
+              <span class="hidden sm:inline">{{ opt.label }}</span>
+              <span class="sm:hidden">{{ opt.shortLabel }}</span>
+            </button>
+          </div>
         </div>
       </header>
 

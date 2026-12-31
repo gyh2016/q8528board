@@ -240,6 +240,15 @@ func (p *Provider) ReadTelemetry(_ context.Context) (platform.TelemetrySnapshot,
 	rpm := pwmToRPM(pwm)
 	pct := round1(float64(pwm) / 255.0 * 100.0)
 
+	// Realistic correlated CPU/memory/disk I/O telemetry for local mock preview.
+	sec := now.Sub(p.startTime).Seconds()
+	cpuUsage := round1(math.Max(4, math.Min(96, 38.0+math.Sin(sec/28.0)*28.0+math.Sin(sec/6.5)*11.0)))
+	memTotal := int64(8192)
+	memPct := round1(44.0 + math.Sin(sec/65.0)*6.5)
+	memUsed := int64(math.Round(float64(memTotal) * memPct / 100.0))
+	diskRead := round1(math.Max(0, 42.0+math.Sin(sec/17.0)*38.0+math.Cos(sec/5.5)*18.0))
+	diskWrite := round1(math.Max(0, 24.0+math.Cos(sec/21.0)*26.0+math.Sin(sec/7.0)*14.0))
+
 	return platform.TelemetrySnapshot{
 		TS: now.UnixMilli(),
 		Temperatures: platform.Temperatures{
@@ -259,6 +268,14 @@ func (p *Provider) ReadTelemetry(_ context.Context) (platform.TelemetrySnapshot,
 		},
 		CPU: platform.CPUTelemetry{
 			PackageThrottleCount: &throttle,
+		},
+		System: platform.SystemTelemetry{
+			CPUUsagePercent: &cpuUsage,
+			MemUsagePercent: &memPct,
+			MemUsedMB:       &memUsed,
+			MemTotalMB:      &memTotal,
+			DiskReadMBs:     &diskRead,
+			DiskWriteMBs:    &diskWrite,
 		},
 	}, nil
 }

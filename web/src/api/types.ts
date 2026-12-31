@@ -157,11 +157,21 @@ export interface CPUTelemetry {
   package_throttle_count: number | null
 }
 
+export interface SystemTelemetry {
+  cpu_usage_percent: number | null
+  mem_usage_percent: number | null
+  mem_used_mb: number | null
+  mem_total_mb: number | null
+  disk_read_mbs: number | null
+  disk_write_mbs: number | null
+}
+
 export interface TelemetrySnapshot {
   ts: number
   temperatures: Temperatures
   fan: FanTelemetry
   cpu: CPUTelemetry
+  system?: SystemTelemetry
 }
 
 export interface ModuleStatus {
@@ -218,4 +228,77 @@ export interface ApiErrorPayload {
   code: string
   message: string
   field?: string
+}
+
+export interface VPDField {
+  key: string
+  label: string
+  value: string
+}
+
+export interface FirmwareInfo {
+  fw_version: string
+  cpld_version: string
+}
+
+export interface HardwareInfo {
+  available: boolean
+  ec: FirmwareInfo
+  mainboard: VPDField[]
+  backplane: VPDField[]
+  enclosure: VPDField[]
+  other?: VPDField[]
+  loaded_at: number
+  cached: boolean
+}
+
+export type LEDKind = 'panel_brightness' | 'status' | 'usb' | 'hdd' | 'm2ssd' | 'other'
+
+export interface LEDState {
+  id: string
+  node_name: string
+  label: string
+  kind: LEDKind
+  brightness: number
+  max_brightness: number
+  trigger: string
+  mode: string
+  supported_modes: string[]
+  has_bicolor: boolean
+  has_timer: boolean
+  delay_on_ms: number
+  delay_off_ms: number
+  default_blink_ms: number
+  synced: boolean
+}
+
+export interface LEDSnapshot {
+  available: boolean
+  writable: boolean
+  any_synced: boolean
+  panel_brightness: number | null
+  panel_max: number
+  last_non_zero_brightness: number
+  night_mode: boolean
+  items: LEDState[]
+}
+
+export interface DiskReading {
+  device: string
+  kind: 'hdd' | 'nvme'
+  model?: string
+  temp_c: number | null
+  standby: boolean
+  source: string
+}
+
+export interface DisksSnapshot {
+  available: boolean
+  hdd_max: number | null
+  nvme_max: number | null
+  items: DiskReading[]
+  poll_interval_sec: number
+  smartctl_enabled: boolean
+  sources: string[]
+  updated_at: number
 }

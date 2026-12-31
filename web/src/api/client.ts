@@ -1,11 +1,14 @@
 import type {
   ApiErrorPayload,
+  DisksSnapshot,
   FanConfig,
   FanConfigResponse,
   FanConfigRPMView,
   FanLogsResponse,
   FanTestRequest,
   FanTestStatus,
+  HardwareInfo,
+  LEDSnapshot,
   SaveFanConfigResponse,
   SpeedUnit,
   SystemInfo,
@@ -124,4 +127,71 @@ export function fetchFanLogs(lines = 100, afterOffset?: number): Promise<FanLogs
     params.set('after_offset', String(afterOffset))
   }
   return requestJSON<FanLogsResponse>(`/api/v1/fan/logs?${params.toString()}`)
+}
+
+export function fetchHardware(): Promise<HardwareInfo> {
+  return requestJSON<HardwareInfo>('/api/v1/hardware')
+}
+
+export function refreshHardware(): Promise<HardwareInfo> {
+  return requestJSON<HardwareInfo>('/api/v1/hardware/refresh', {
+    method: 'POST',
+  })
+}
+
+export function fetchLEDs(): Promise<LEDSnapshot> {
+  return requestJSON<LEDSnapshot>('/api/v1/leds')
+}
+
+export function setPanelBrightness(brightness: number, preview = false): Promise<LEDSnapshot> {
+  return requestJSON<LEDSnapshot>('/api/v1/leds/panel-brightness', {
+    method: 'PUT',
+    body: JSON.stringify(preview ? { brightness, preview: true } : { brightness }),
+  })
+}
+
+export function setNightMode(nightMode: boolean): Promise<LEDSnapshot> {
+  return requestJSON<LEDSnapshot>('/api/v1/leds/panel-brightness', {
+    method: 'PUT',
+    body: JSON.stringify({ night_mode: nightMode }),
+  })
+}
+
+export function setLEDMode(
+  id: string,
+  mode: string,
+  delayOnMs?: number,
+  delayOffMs?: number,
+): Promise<LEDSnapshot> {
+  const payload: Record<string, unknown> = { mode }
+  if (delayOnMs !== undefined && delayOnMs > 0) {
+    payload.delay_on_ms = delayOnMs
+    payload.delay_off_ms = delayOffMs && delayOffMs > 0 ? delayOffMs : delayOnMs
+  }
+  return requestJSON<LEDSnapshot>(`/api/v1/leds/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function resetLEDIndicators(): Promise<LEDSnapshot> {
+  return requestJSON<LEDSnapshot>('/api/v1/leds/reset', {
+    method: 'POST',
+  })
+}
+
+export function initDefaultLEDs(): Promise<LEDSnapshot> {
+  return requestJSON<LEDSnapshot>('/api/v1/leds/init-defaults', {
+    method: 'POST',
+  })
+}
+
+export function fetchDisks(): Promise<DisksSnapshot> {
+  return requestJSON<DisksSnapshot>('/api/v1/disks')
+}
+
+export function refreshDisks(): Promise<DisksSnapshot> {
+  return requestJSON<DisksSnapshot>('/api/v1/disks/refresh', {
+    method: 'POST',
+  })
 }

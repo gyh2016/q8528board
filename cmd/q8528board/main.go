@@ -16,7 +16,10 @@ import (
 	"q8528board/internal/api"
 	"q8528board/internal/collector"
 	"q8528board/internal/config"
+	"q8528board/internal/disks"
 	"q8528board/internal/fanconf"
+	"q8528board/internal/hardware"
+	"q8528board/internal/leds"
 	"q8528board/internal/platform"
 	"q8528board/internal/platform/mock"
 	"q8528board/internal/platform/sysfs"
@@ -45,6 +48,8 @@ func main() {
 
 	var provider platform.HardwareProvider
 	var mockProvider *mock.Provider
+	var hwReader hardware.Reader
+	var ledCtrl leds.Controller
 
 	if cfg.Mock {
 		mockDir, err := os.MkdirTemp("", "q8528board-mock-*")
@@ -66,21 +71,42 @@ func main() {
 			log.Fatalf("init mock provider: %v", err)
 		}
 		provider = mockProvider
+		hwReader = hardware.NewMockReader()
+		ledCtrl = leds.NewMockController()
 		log.Printf("Q8528Board starting in MOCK mode (fan.conf=%s, log=%s)",
 			cfg.FanConf, cfg.FanLog)
 	} else {
-		provider = sysfs.NewProvider(cfg.SysRoot)
-		log.Printf("Q8528Board starting in LIVE mode (sys=%s, fan.conf=%s, log=%s)",
-			cfg.SysRoot, cfg.FanConf, cfg.FanLog)
+		provider = sysfs.NewProvider(cfg.SysRoot, cfg.ProcRoot)
+		hwReader = hardware.NewSysfsReader(cfg.SysRoot)
+		ledCtrl = leds.NewSysfsController(cfg.LedsRoot, cfg.SysRoot)
+		log.Printf("Q8528Board starting in LIVE mode (sys=%s, leds=%s, fan.conf=%s, log=%s)",
+			cfg.SysRoot, cfg.LedsRoot, cfg.FanConf, cfg.FanLog)
 	}
 
 	hub := sse.NewHub()
 	fanStore := fanconf.NewStore(cfg.FanConf)
+	hwSvc := hardware.NewService(hwReader)
+	diskSvc := disks.NewService(disks.Options{
+		SysRoot:      cfg.SysRoot,
+		StateFile:    cfg.DiskStateFile,
+		Smartctl:     cfg.DiskSmartctl,
+		PollInterval: cfg.DiskPollInterval,
+		Mock:         cfg.Mock,
+	}, hub)
 	telemetryCollector := collector.New(provider, hub, cfg.PollInterval, cfg.HistoryWindow, cfg.FanLog)
 
 	if mockProvider != nil {
 		go mockProvider.RunSimulator(ctx)
 	}
+	// Warm up cached EC/VPD metadata asynchronously so /healthz stays instant.
+	go hwSvc.Warmup()
+	go diskSvc.Run(ctx)
+
+	fanMod := api.NewFanModule(fanStore, cfg.FanLog, hub)
+	telemetryCollector.RegisterEnricher(diskSvc.EnrichTelemetry)
+	telemetryCollector.RegisterEnricher(func(_ context.Context, snap *platform.TelemetrySnapshot) {
+		fanMod.ObserveTelemetry(*snap)
+	})
 	go telemetryCollector.Run(ctx)
 
 	staticFS, err := web.DistFS()
@@ -96,12 +122,11 @@ func main() {
 		FanLogPath:    cfg.FanLog,
 		StaticFS:      staticFS,
 	})
-	fanMod := api.NewFanModule(fanStore, cfg.FanLog, hub)
-	telemetryCollector.RegisterEnricher(func(_ context.Context, snap *platform.TelemetrySnapshot) {
-		fanMod.ObserveTelemetry(*snap)
-	})
 	srv.RegisterModule(api.NewTelemetryModule(telemetryCollector, hub))
 	srv.RegisterModule(fanMod)
+	srv.RegisterModule(api.NewLEDsModule(ledCtrl, hub))
+	srv.RegisterModule(api.NewHardwareModule(hwSvc))
+	srv.RegisterModule(api.NewDisksModule(diskSvc))
 
 	httpServer := &http.Server{
 		Addr:              cfg.Addr,

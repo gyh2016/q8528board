@@ -44,7 +44,7 @@ export const BOARD_MODULES: BoardModuleDef[] = [
     phase: 1,
     implemented: true,
   },
-  // Reserved Phase 2+ module slots (hidden until backend enables them)
+  // Phase 2 hardware & LED modules
   {
     id: 'leds',
     capabilityKey: 'leds',
@@ -52,7 +52,7 @@ export const BOARD_MODULES: BoardModuleDef[] = [
     shortLabel: '灯光',
     path: '/leds',
     phase: 2,
-    implemented: false,
+    implemented: true,
   },
   {
     id: 'hardware',
@@ -61,14 +61,14 @@ export const BOARD_MODULES: BoardModuleDef[] = [
     shortLabel: '硬件',
     path: '/hardware',
     phase: 2,
-    implemented: false,
+    implemented: true,
   },
 ]
 
 export function getActiveModules(modules: SystemModules | null | undefined): BoardModuleDef[] {
   return BOARD_MODULES.filter((m) => {
     if (!m.implemented) return false
-    if (!modules) return m.phase === 1
+    if (!modules) return true
     return modules[m.capabilityKey]?.enabled ?? false
   })
 }
@@ -83,6 +83,16 @@ export const APP_ROUTES: RouteRecordRaw[] = [
     path: '/fan',
     name: 'fan',
     component: () => import('../views/FanControlView.vue'),
+  },
+  {
+    path: '/leds',
+    name: 'leds',
+    component: () => import('../views/LedsView.vue'),
+  },
+  {
+    path: '/hardware',
+    name: 'hardware',
+    component: () => import('../views/HardwareView.vue'),
   },
   {
     path: '/logs',

@@ -5,20 +5,24 @@
 
 ## 核心架构约束
 
-- **风扇控制严格解耦**：面板**绝不**直接写 `hwmon/pwm1` 或 `pwm1_enable`，仅通过**原地覆写 `/usr/local/qnap8528/fan.conf`**（不执行 `rename`，严格保留单文件 bind-mount 的 inode 与宿主机 `stat -c %Y` 监听）触发宿主机 `fan_ctrl.sh` 热加载。配置备份同步已完全下沉至宿主机 `fan_ctrl.sh`（热加载后按 `cmp -s` 自动去重同步至 `/volume1/Backup/qnap8528/fan.conf`），容器无需挂载备份路径，仅只读解析 `/tmp/qnap8528_fan.log` 展示最新宿主机备份状态。
-- **动态探测 `hwmon`**：后端按 `/host/sys/class/hwmon/hwmon*/name` 动态匹配 `coretemp` 与 `qnap8528`，规避重启后 `hwmon` 编号漂移；自动忽略 `acpitz` 及 `qnap8528` 占位节点 `temp11_input`/`temp12_input`。
-- **模块化可扩展架构**：第一阶段聚焦**风扇与温度**，并在 `/api/v1/system/info` 能力中枢、统一 `/api/v1/events` SSE 总线、后端 `api.Module` 接口与前端模块注册表中预留了后续阶段（LED 灯光控制、VPD/EC 硬件信息、低频盘温采集、物理按键）扩展位。
+- **风扇控制严格解耦**：面板**绝不**直接写 `hwmon/pwm1` 或 `pwm1_enable`，仅通过**原地覆写 `/usr/local/qnap8528/fan.conf`**（不执行 `rename`，严格保留单文件 bind-mount 的 inode 与宿主机 `stat -c %Y` 监听）触发宿主机 `fan_ctrl.sh` 热加载。配置备份同步由宿主机 `fan_ctrl.sh` 负责，容器无需挂载备份路径，仅只读解析 `/tmp/qnap8528_fan.log` 展示最新宿主机备份状态。
+- **LED 写权限精细隔离**：`/sys` 整体只读挂载（`/host/sys:ro`），仅将 `/sys/devices/platform/qnap8528/leds` 独立并行挂载至 `/host/leds:rw`，与 `hwmon/pwm1` 完全隔离；所有多步写入串行加锁并严格遵循 `trigger=none → brightness=0 → 目标状态` 以清除 `qnap8528` 驱动内部的 `is_hw_blink` 标记。
+- **动态探测与 EC 锁保护**：按 `/host/sys/class/hwmon/hwmon*/name` 动态匹配 `coretemp`、`qnap8528`、`nvme`、`drivetemp`，自动忽略 `acpitz` 及 `qnap8528` 占位节点 `temp11_input`/`temp12_input`；EC/VPD 信息启动缓存一次，禁止高频轮询抢占 EC 锁。
 
-## 第一阶段功能
+## 核心功能
 
-1. **监控概览（`/`）**：CPU 封装与 4 核温度、主板/机箱温度、风扇 RPM、PWM 占空比与控制权（`pwm1_enable`）、故障告警（`fan1_fault`）、CPU 过热降频计数（`package_throttle_count`）以及 5/15 分钟双轴实时折线图。
+1. **监控概览（`/`）**：CPU 封装与 4 核温度、主板/机箱温度、风扇 RPM、PWM 占空比与控制权（`pwm1_enable`）、故障告警（`fan1_fault`）、CPU 过热降频计数（`package_throttle_count`）、**SATA/NVMe 硬盘温度与休眠状态**、快捷夜间熄灯开关，以及 5/15 分钟双轴实时折线图。
 2. **风扇与温控（`/fan`）**：
    - `auto` / `fixed` / `ec` 三模式切换，默认按 **转速（900–2500 RPM）** 直接编辑固定转速、6 路曲线节点与安全上下限（后台依据 TS-466C 实测曲线自动换算 PWM 写入 `fan.conf`，也支持一键切换原生 PWM 视图）；
    - **临时试速 / 听噪测试**：支持点击任意曲线节点行的「试速」或自定义/快捷档位临时切至目标转速试听噪声（通过原地修改主 `fan.conf` 实现，绝不直写 `pwm1`，到达目标转速后开始倒计时并在到期或停止时自动无损恢复原配置）；
-   - 6 路测温通道独立开关 + 原生 SVG 可拖拽分段线性曲线编辑器 + 实时温度落点与综合目标转速/PWM 预测；
-   - 基础参数（`MIN_PWM`、`MAX_PWM`、`DOWN_STEP`、`HYSTERESIS`、`INTERVAL`、`DISK_INTERVAL`）校验编辑；
-   - 保存后自动追踪 `/tmp/qnap8528_fan.log` 新增行，形成宿主机热加载回执与只读备份同步状态反馈闭环。
-3. **温控日志（`/logs`）**：只读查看 `/tmp/qnap8528_fan.log` 尾部记录，支持行数切换、SSE 自动跟随、关键词筛选与一键复制。
+   - 6 路测温通道独立开关 + 原生 SVG 可拖拽分段线性曲线编辑器 + 实时温度落点（含 `HDD` / `NVMe` 实测盘温落点）与综合目标转速/PWM 预测；
+   - 保存后自动追踪 `/tmp/qnap8528_fan.log` 与实时硬件遥测，形成三步热加载回执与宿主机只读备份状态反馈闭环。
+3. **灯光控制（`/leds`）**：
+   - 前面板总亮度（0–100 防抖调光）+ 一键夜间熄灯 / 恢复上次亮度；
+   - 系统状态灯（灭 / 绿常亮 / 绿闪 `628ms` / 红常亮 / 红闪 `628ms` / 红绿交替 `blink_bicolor`）；
+   - 折叠式高级盘位与 USB 指示灯：`hdd1~4`（灭 / 红常亮 / `110ms` 硬件闪红定位）、`m2ssd1~2`（灭 / 绿常亮 / 绿闪 / 红常亮 / `110ms` 红闪定位）、`usb`（灭 / 蓝常亮 / `376ms` 蓝闪），并内置开机未同步状态提示与一键初始化/恢复默认。
+4. **硬件信息（`/hardware`）**：EC/CPLD 固件版本、动态枚举的主板/背板/机箱 VPD（启动缓存 + 手动刷新）、以及驱动节点与挂载状态诊断。
+5. **温控日志（`/logs`）**：只读查看 `/tmp/qnap8528_fan.log` 尾部记录，支持行数切换、SSE 自动跟随开关、关键词筛选与一键复制。
 
 ## 本地开发与 Mock 调试（无需 NAS 硬件）
 
@@ -83,9 +87,14 @@ sudo docker compose pull && sudo docker compose up -d
 | 变量 | 默认值 | 说明 |
 | :--- | :--- | :--- |
 | `Q8528_ADDR` | `:8528` | HTTP 监听地址 |
-| `Q8528_SYS_ROOT` | `/host/sys` | 宿主机只读 `/sys` 挂载根目录 |
+| `Q8528_SYS_ROOT` | `/host/sys` | 宿主机只读 `/sys` 挂载根目录（供 `hwmon`、EC/VPD、`nvme`/`drivetemp` 使用） |
+| `Q8528_PROC_ROOT` | `/proc` | 宿主机 `/proc` 根目录（读取 CPU 占用、内存占用与物理整盘读写速率） |
+| `Q8528_LEDS_ROOT` | `/host/leds` | 独立并行挂载的可写 `qnap8528` LED 目录（未挂载则自动降级只读） |
 | `Q8528_FAN_CONF` | `/host/config/fan.conf` | 主 `fan.conf` 路径（备份同步由宿主机 `fan_ctrl.sh` 自动完成） |
 | `Q8528_FAN_LOG` | `/host/tmp/qnap8528_fan.log` | 宿主机 `fan_ctrl.sh` 日志路径（只读） |
 | `Q8528_POLL_INTERVAL` | `2s` | 传感器采样与 SSE 推送间隔 |
 | `Q8528_HISTORY_WINDOW` | `15m` | 内存折线图环形缓冲窗口 |
+| `Q8528_DISK_POLL_INTERVAL` | `60s` | 硬盘测温低频轮询周期（强制 `>= 60s`） |
+| `Q8528_DISK_STATE_FILE` | `/host/tmp/qnap8528_disks.json` | 可选只读宿主机盘温状态文件（支持 JSON 或 `sata1=36` 行格式） |
+| `Q8528_DISK_SMARTCTL` | `false` | 设为 `true` 启用休眠安全的 `smartctl -n standby` 采集（需在 Compose 放行磁盘设备与 `SYS_RAWIO`） |
 | `Q8528_MOCK` | `false` | 设为 `true` 启用本地仿真模式 |

@@ -106,16 +106,16 @@ export const CHANNEL_DEFS: ChannelMeta[] = [
     confKey: 'CURVE_HDD_MAX',
     label: '机械盘最高',
     shortLabel: 'HDD',
-    liveSupported: false,
-    description: '预留：接入低频盘温采集后自动显示落点',
+    liveSupported: true,
+    description: 'SATA 机械盘最高温（不唤醒休眠盘）',
   },
   {
     key: 'nvme_max',
     confKey: 'CURVE_NVME_MAX',
     label: 'NVMe 最高',
     shortLabel: 'NVMe',
-    liveSupported: false,
-    description: '预留：接入低频盘温采集后自动显示落点',
+    liveSupported: true,
+    description: 'NVMe SSD hwmon 最高温',
   },
 ]
 

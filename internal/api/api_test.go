@@ -13,7 +13,10 @@ import (
 	"time"
 
 	"q8528board/internal/collector"
+	"q8528board/internal/disks"
 	"q8528board/internal/fanconf"
+	"q8528board/internal/hardware"
+	"q8528board/internal/leds"
 	"q8528board/internal/platform/mock"
 	"q8528board/internal/sse"
 )
@@ -30,7 +33,13 @@ func setupTestServer(t *testing.T) (*httptest.Server, *collector.Collector, *sse
 	}
 	hub := sse.NewHub()
 	store := fanconf.NewStore(confPath)
+	hwSvc := hardware.NewService(hardware.NewMockReader())
+	ledCtrl := leds.NewMockController()
+	diskSvc := disks.NewService(disks.Options{Mock: true, PollInterval: 60 * time.Second}, hub)
+	diskSvc.SampleOnce(context.Background())
+
 	col := collector.New(mp, hub, time.Second, 5*time.Minute, logPath)
+	col.RegisterEnricher(diskSvc.EnrichTelemetry)
 	if _, err := col.SampleOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -44,6 +53,9 @@ func setupTestServer(t *testing.T) (*httptest.Server, *collector.Collector, *sse
 	})
 	srv.RegisterModule(NewTelemetryModule(col, hub))
 	srv.RegisterModule(NewFanModule(store, logPath, hub))
+	srv.RegisterModule(NewLEDsModule(ledCtrl, hub))
+	srv.RegisterModule(NewHardwareModule(hwSvc))
+	srv.RegisterModule(NewDisksModule(diskSvc))
 
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
@@ -72,8 +84,11 @@ func TestSystemInfoAndTelemetryEndpoints(t *testing.T) {
 	if info.App != "Q8528Board" || !info.Modules["fan"].Enabled || !info.Modules["telemetry"].Enabled {
 		t.Fatalf("unexpected module info: %+v", info.Modules)
 	}
-	if info.Modules["leds"].Enabled || info.Modules["hardware"].Enabled {
-		t.Fatalf("reserved Phase 2 modules should be disabled in Phase 1: %+v", info.Modules)
+	if !info.Modules["leds"].Enabled || !info.Modules["hardware"].Enabled || !info.Modules["disks"].Enabled {
+		t.Fatalf("expected Phase 2 modules enabled: %+v", info.Modules)
+	}
+	if info.Modules["buttons"].Enabled {
+		t.Fatalf("reserved buttons module should remain disabled: %+v", info.Modules)
 	}
 
 	respCur, err := http.Get(ts.URL + "/api/v1/telemetry/current")
@@ -309,5 +324,67 @@ func TestSSEStreamHeadersAndBroadcast(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("did not receive broadcast telemetry frame over SSE")
+	}
+}
+
+func TestPhase2HardwareLEDsAndDisksEndpoints(t *testing.T) {
+	ts, _, _ := setupTestServer(t)
+
+	// 1. Hardware VPD & EC
+	respHW, err := http.Get(ts.URL + "/api/v1/hardware")
+	if err != nil || respHW.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/v1/hardware failed: err=%v resp=%v", err, respHW)
+	}
+	var hwInfo hardware.Info
+	_ = json.NewDecoder(respHW.Body).Decode(&hwInfo)
+	_ = respHW.Body.Close()
+	if !hwInfo.Available || hwInfo.EC.FWVersion == "" || len(hwInfo.Mainboard) == 0 {
+		t.Fatalf("unexpected hardware info: %+v", hwInfo)
+	}
+
+	// 2. LEDs control + night mode + locate + init defaults
+	respLED, err := http.Get(ts.URL + "/api/v1/leds")
+	if err != nil || respLED.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/v1/leds failed: err=%v resp=%v", err, respLED)
+	}
+	var ledSnap leds.Snapshot
+	_ = json.NewDecoder(respLED.Body).Decode(&ledSnap)
+	_ = respLED.Body.Close()
+	if !ledSnap.Available || !ledSnap.Writable || len(ledSnap.Items) != 9 {
+		t.Fatalf("expected 9 TS-466C mock LEDs, got: %+v", ledSnap)
+	}
+
+	reqPB, _ := http.NewRequest(http.MethodPut, ts.URL+"/api/v1/leds/panel-brightness", bytes.NewBufferString(`{"brightness":65}`))
+	respPB, err := http.DefaultClient.Do(reqPB)
+	if err != nil || respPB.StatusCode != http.StatusOK {
+		t.Fatalf("PUT panel-brightness failed: err=%v resp=%v", err, respPB)
+	}
+	_ = respPB.Body.Close()
+
+	reqLoc, _ := http.NewRequest(http.MethodPut, ts.URL+"/api/v1/leds/hdd1", bytes.NewBufferString(`{"mode":"locate"}`))
+	respLoc, err := http.DefaultClient.Do(reqLoc)
+	if err != nil || respLoc.StatusCode != http.StatusOK {
+		t.Fatalf("PUT hdd1 locate failed: err=%v resp=%v", err, respLoc)
+	}
+	_ = respLoc.Body.Close()
+
+	// Invalid mode on hdd1 (green not supported on TS-466C SATA slots) -> 400
+	reqBadLED, _ := http.NewRequest(http.MethodPut, ts.URL+"/api/v1/leds/hdd1", bytes.NewBufferString(`{"mode":"green"}`))
+	respBadLED, _ := http.DefaultClient.Do(reqBadLED)
+	if respBadLED.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for hdd1 green, got %d", respBadLED.StatusCode)
+	}
+	_ = respBadLED.Body.Close()
+
+	// 3. Disks endpoint
+	respDisk, err := http.Get(ts.URL + "/api/v1/disks")
+	if err != nil || respDisk.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/v1/disks failed: err=%v resp=%v", err, respDisk)
+	}
+	var diskSnap disks.Snapshot
+	_ = json.NewDecoder(respDisk.Body).Decode(&diskSnap)
+	_ = respDisk.Body.Close()
+	if !diskSnap.Available || diskSnap.HDDMax == nil || diskSnap.NVMeMax == nil || len(diskSnap.Items) != 6 {
+		t.Fatalf("unexpected disks snapshot: %+v", diskSnap)
 	}
 }

@@ -3,7 +3,19 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <title>Q8528Board · TS-466C EC 硬件监控面板</title>
+    <script>
+      ;(() => {
+        try {
+          const pref = localStorage.getItem('q8528board.theme.v2') || 'system'
+          const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+          const isDark = pref === 'dark' || (pref === 'system' && prefersDark)
+          document.documentElement.classList.toggle('dark', isDark)
+          document.documentElement.style.colorScheme = isDark ? 'dark' : 'light'
+        } catch {}
+      })()
+    </script>
   </head>
   <body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased selection:bg-sky-500/20">
     <div id="app"></div>
