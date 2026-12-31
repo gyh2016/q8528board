@@ -61,6 +61,12 @@ const hddLeds = computed(() =>
 const m2Leds = computed(() =>
   (ledSnapshot.value?.items ?? []).filter((i) => i.kind === 'm2ssd'),
 )
+const showColdBootNotice = computed(() => {
+  const snap = ledSnapshot.value
+  if (!snap || !snap.available) return false
+  if (!snap.any_synced) return true
+  return Boolean(statusLed.value && !statusLed.value.synced)
+})
 
 function syncSliderFromSnapshot(snap: LEDSnapshot | null) {
   if (!snap) return
@@ -460,11 +466,11 @@ onUnmounted(() => {
 
     <!-- Cold-Boot Unsynced Driver Notice -->
     <div
-      v-if="ledSnapshot && ledSnapshot.available && !ledSnapshot.any_synced"
+      v-if="showColdBootNotice"
       class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-500/40 bg-sky-500/10 px-4 py-3 text-xs text-sky-900 dark:text-sky-200"
     >
       <div>
-        <strong>ℹ 驱动开机未同步提示</strong>：<code>qnap8528</code> 内核模块加载后不会从 EC 回读开机灯光，当前读数均为 <code>0</code>（不代表灯已熄灭）。任意调节一次或点击右侧按钮即可同步真实状态。
+        <strong>ℹ 驱动未同步提示</strong>：<code>qnap8528</code> 内核模块没有从 EC 回读开机灯光状态的能力，未写入过的节点在 sysfs 中恒读作 <code>0</code>（不代表物理灯已熄灭）。点击任意模式或右侧按钮写入一次后即可同步，且同一开机周期内重启容器会自动保留状态。
       </div>
       <button
         type="button"
@@ -621,6 +627,12 @@ onUnmounted(() => {
               {{ statusLed.node_name }}
             </code>
             <span
+              v-if="!statusLed.synced"
+              class="inline-flex rounded-full border border-slate-300 bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
+            >
+              未同步 (sysfs=0)
+            </span>
+            <span
               v-if="hasExternalTrigger(statusLed)"
               class="inline-flex rounded-full border border-sky-500/35 bg-sky-500/10 px-2 py-0.5 text-[11px] text-sky-700 dark:text-sky-300"
             >
@@ -711,6 +723,12 @@ onUnmounted(() => {
             <code class="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500 dark:bg-slate-800 dark:text-slate-400">
               {{ usbLed.node_name }}
             </code>
+            <span
+              v-if="!usbLed.synced"
+              class="inline-flex rounded-full border border-slate-300 bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
+            >
+              未同步 (sysfs=0)
+            </span>
             <span
               v-if="hasExternalTrigger(usbLed)"
               class="inline-flex rounded-full border border-sky-500/35 bg-sky-500/10 px-2 py-0.5 text-[11px] text-sky-700 dark:text-sky-300"
@@ -909,6 +927,12 @@ onUnmounted(() => {
                 />
                 <span class="text-xs font-semibold text-slate-900 dark:text-slate-100">{{ item.label }}</span>
                 <code class="text-[10.5px] text-slate-400">{{ item.node_name }}</code>
+                <span
+                  v-if="!item.synced"
+                  class="inline-flex rounded-full border border-slate-300 bg-slate-100 px-1.5 py-0.5 text-[10.5px] text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
+                >
+                  未同步 (sysfs=0)
+                </span>
                 <span
                   v-if="hasExternalTrigger(item)"
                   class="inline-flex rounded-full border border-sky-500/35 bg-sky-500/10 px-2 py-0.5 text-[10.5px] text-sky-700 dark:text-sky-300"

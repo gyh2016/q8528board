@@ -175,7 +175,22 @@ func (c *SysfsController) snapshotLocked() Snapshot {
 	}
 
 	sortLEDs(snap.Items)
+	markDefaultOffSynced(&snap)
 	return snap
+}
+
+// markDefaultOffSynced ensures LEDs whose normal steady state is off (0) — USB and M.2 slots —
+// show as synced "off" across container restarts once host LEDs have been initialized in this boot.
+func markDefaultOffSynced(snap *Snapshot) {
+	if !snap.AnySynced {
+		return
+	}
+	for i := range snap.Items {
+		it := &snap.Items[i]
+		if !it.Synced && (it.Kind == KindUSB || it.Kind == KindM2SSD) {
+			it.Synced = true
+		}
+	}
 }
 
 func (c *SysfsController) readNodeLocked(nodePath, nodeName, id string) LEDState {
@@ -592,6 +607,11 @@ func inferMode(kind string, brightness int, activeTrigger, knownMode string) str
 		return "off"
 	}
 	isTimer := activeTrigger == "timer"
+	// Software timer triggers alternate cdev->brightness between 0 and target color;
+	// preserve the last known timer mode if sampled during the off half-cycle.
+	if isTimer && brightness == 0 && isTimerBlinkMode(knownMode) {
+		return knownMode
+	}
 	switch kind {
 	case KindStatus:
 		if brightness == 1 {
@@ -858,6 +878,7 @@ func (m *MockController) snapshotLocked() Snapshot {
 		snap.Items = append(snap.Items, cp)
 	}
 	sortLEDs(snap.Items)
+	markDefaultOffSynced(&snap)
 	return snap
 }
 

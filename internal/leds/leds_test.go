@@ -149,4 +149,33 @@ func TestSysfsLEDsDiscoveryAndHardwareBlinkTimings(t *testing.T) {
 	if tr, _ := readFileTrimmed(filepath.Join(hddDir, "trigger")); tr != "none" {
 		t.Fatalf("expected hdd1 trigger=none, got %q", tr)
 	}
+
+	// Simulate container restart after InitDefaults: fresh controller must load
+	// status=green (synced) AND recognize usb/m2ssd=off as synced since host LEDs are initialized.
+	if _, err := ctrl.InitDefaults(); err != nil {
+		t.Fatalf("InitDefaults failed: %v", err)
+	}
+	restarted := NewSysfsController(ledsDir, t.TempDir())
+	reSnap := restarted.Snapshot()
+	if !reSnap.AnySynced || reSnap.PanelBrightness == nil || *reSnap.PanelBrightness != 75 {
+		t.Fatalf("restarted snapshot lost panel brightness: %+v", reSnap)
+	}
+	byID := make(map[string]LEDState, len(reSnap.Items))
+	for _, it := range reSnap.Items {
+		byID[it.ID] = it
+	}
+	if st := byID["status"]; !st.Synced || st.Mode != "green" {
+		t.Fatalf("expected restarted status=green synced, got %+v", st)
+	}
+	if usb := byID["usb"]; !usb.Synced || usb.Mode != "off" {
+		t.Fatalf("expected restarted usb=off synced, got %+v", usb)
+	}
+	if m2 := byID["m2ssd1"]; !m2.Synced || m2.Mode != "off" {
+		t.Fatalf("expected restarted m2ssd1=off synced, got %+v", m2)
+	}
+
+	// Software timer off-phase (trigger=timer, brightness=0) must preserve known green_blink mode
+	if got := inferMode(KindStatus, 0, "timer", "green_blink"); got != "green_blink" {
+		t.Fatalf("expected green_blink during sw-timer off-phase, got %q", got)
+	}
 }
