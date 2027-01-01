@@ -8,7 +8,7 @@
     <script>
       ;(() => {
         try {
-          const pref = localStorage.getItem('q8528board.theme.v2') || 'system'
+          const pref = localStorage.getItem('q8528board.theme.v2') || 'light'
           const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
           const isDark = pref === 'dark' || (pref === 'system' && prefersDark)
           document.documentElement.classList.toggle('dark', isDark)
@@ -17,7 +17,7 @@
       })()
     </script>
   </head>
-  <body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased selection:bg-sky-500/20">
+  <body class="antialiased">
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

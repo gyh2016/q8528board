@@ -49,17 +49,13 @@ const displayNightMode = computed(() => {
   return ledSnapshot.value?.night_mode ?? false
 })
 
+const selectedBezelId = ref<string>('status')
+
 const statusLed = computed(() =>
   ledSnapshot.value?.items.find((i) => i.kind === 'status') ?? null,
 )
-const usbLed = computed(() =>
-  ledSnapshot.value?.items.find((i) => i.kind === 'usb') ?? null,
-)
-const hddLeds = computed(() =>
-  (ledSnapshot.value?.items ?? []).filter((i) => i.kind === 'hdd'),
-)
-const m2Leds = computed(() =>
-  (ledSnapshot.value?.items ?? []).filter((i) => i.kind === 'm2ssd'),
+const indicatorLeds = computed(() =>
+  (ledSnapshot.value?.items ?? []).filter((i) => i.kind !== 'panel_brightness'),
 )
 const showColdBootNotice = computed(() => {
   const snap = ledSnapshot.value
@@ -67,6 +63,45 @@ const showColdBootNotice = computed(() => {
   if (!snap.any_synced) return true
   return Boolean(statusLed.value && !statusLed.value.synced)
 })
+
+function bezelLabel(item: LEDState): string {
+  const map: Record<string, string> = {
+    status: 'STATUS',
+    usb: 'USB',
+    hdd1: 'HDD1',
+    hdd2: 'HDD2',
+    hdd3: 'HDD3',
+    hdd4: 'HDD4',
+    m2ssd1: 'M.2 1',
+    m2ssd2: 'M.2 2',
+  }
+  return map[item.id] ?? item.id.toUpperCase()
+}
+
+function shouldShowBezelDivider(idx: number): boolean {
+  const items = indicatorLeds.value
+  if (idx === 0) return false
+  const prev = items[idx - 1]?.kind
+  const cur = items[idx]?.kind
+  const groupOf = (k: string | undefined) =>
+    k === 'status' || k === 'usb' ? 'sys' : k === 'hdd' ? 'hdd' : 'ssd'
+  return groupOf(prev) !== groupOf(cur)
+}
+
+function itemDescription(item: LEDState): string {
+  switch (item.kind) {
+    case 'status':
+      return '红/绿双色状态灯'
+    case 'usb':
+      return '一键拷贝蓝灯'
+    case 'hdd':
+      return '背板读写绿闪 · 支持红闪定位'
+    case 'm2ssd':
+      return 'EC 绿灯 / 红闪定位'
+    default:
+      return item.kind
+  }
+}
 
 function syncSliderFromSnapshot(snap: LEDSnapshot | null) {
   if (!snap) return
@@ -387,7 +422,7 @@ async function handleInitDefaults() {
 
 function modeLabel(item: LEDState, mode: string): string {
   if (item.kind === 'hdd' && mode === 'off') {
-    return '硬件默认 (随读写)'
+    return '硬件默认'
   }
   const labels: Record<string, string> = {
     off: '灭',
@@ -410,27 +445,23 @@ function hasExternalTrigger(item: LEDState): boolean {
 
 function modeButtonClass(item: LEDState, mode: string): string {
   const active = (item.synced || (item.kind === 'hdd' && mode === 'off')) && item.mode === mode
-  if (!active) {
-    return 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300 dark:hover:bg-slate-800'
-  }
+  if (!active) return ''
   switch (mode) {
     case 'green':
     case 'green_blink':
-      return 'border-emerald-500/60 bg-emerald-500/15 font-semibold text-emerald-700 dark:text-emerald-300'
+      return 'qb-btn-emerald'
     case 'red':
     case 'red_blink':
     case 'locate':
-      return 'border-rose-500/60 bg-rose-500/15 font-semibold text-rose-700 dark:text-rose-300'
+      return 'qb-btn-rose'
     case 'bicolor_blink':
-      return 'border-amber-500/60 bg-amber-500/15 font-semibold text-amber-700 dark:text-amber-300'
+      return 'qb-btn-amber'
     case 'blue':
     case 'blue_blink':
-      return 'border-sky-500/60 bg-sky-500/15 font-semibold text-sky-700 dark:text-sky-300'
+      return 'qb-btn-accent'
     default:
-      if (item.kind === 'hdd') {
-        return 'border-emerald-500/50 bg-emerald-500/12 font-semibold text-emerald-700 dark:text-emerald-300'
-      }
-      return 'border-slate-400 bg-slate-200/80 font-semibold text-slate-800 dark:border-slate-500 dark:bg-slate-700 dark:text-slate-100'
+      if (item.kind === 'hdd') return 'qb-btn-emerald'
+      return 'qb-btn-accent'
   }
 }
 
@@ -452,99 +483,82 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
+  <div class="flex flex-col gap-3.5">
     <!-- Read-Only Mount Hint -->
-    <div
-      v-if="ledSnapshot && !ledSnapshot.writable"
-      role="status"
-      class="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-900 dark:text-amber-200"
-    >
-      <strong>ℹ 当前 LED 节点为只读状态</strong>：如需控制前面板亮度与灯光，请在
-      <code>docker-compose.yml</code> 中并行挂载可写目录：
-      <code>- /sys/devices/platform/qnap8528/leds:/host/leds:rw</code>（与风扇 <code>hwmon/pwm1</code> 完全隔离）。
+    <div v-if="ledSnapshot && !ledSnapshot.writable" role="status" class="qb-notice qb-notice-amber">
+      <span>
+        <strong>ℹ 当前 LED 节点为只读状态</strong>：如需控制前面板亮度与灯光，请在
+        <code>docker-compose.yml</code> 中并行挂载可写目录
+        <code>/sys/devices/platform/qnap8528/leds:/host/leds:rw</code>。
+      </span>
     </div>
 
     <!-- Cold-Boot Unsynced Driver Notice -->
-    <div
-      v-if="showColdBootNotice"
-      class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-500/40 bg-sky-500/10 px-4 py-3 text-xs text-sky-900 dark:text-sky-200"
-    >
-      <div>
-        <strong>ℹ 驱动未同步提示</strong>：<code>qnap8528</code> 内核模块没有从 EC 回读开机灯光状态的能力，未写入过的节点在 sysfs 中恒读作 <code>0</code>（不代表物理灯已熄灭）。点击任意模式或右侧按钮写入一次后即可同步，且同一开机周期内重启容器会自动保留状态。
+    <div v-if="showColdBootNotice" class="qb-notice qb-notice-accent">
+      <div class="min-w-0 flex-1 text-[var(--qb-text-1)]">
+        <strong>开机状态同步说明</strong>：<code>qnap8528</code> 驱动无法从 EC 回读开机前灯态，未写入节点在 sysfs 恒读作 <code>0</code>。任意写入一次即可同步并在同开机周期内保留。
       </div>
       <button
         type="button"
         :disabled="!isWritable || busyId !== null"
-        class="shrink-0 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-45"
+        class="qb-btn qb-btn-sm qb-btn-primary shrink-0"
         @click="handleInitDefaults"
       >
         {{ busyId === 'init' ? '同步中...' : '初始化推荐灯光 (80% + 绿灯)' }}
       </button>
     </div>
 
-    <div
-      v-if="error"
-      role="alert"
-      class="rounded-lg border border-rose-500/45 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300"
-    >
-      ▲ {{ error }}
+    <div v-if="error" role="alert" class="qb-notice qb-notice-rose">
+      <span>▲ {{ error }}</span>
+      <button type="button" class="qb-btn qb-btn-xs" @click="loadLEDs">重试</button>
     </div>
 
     <div
       v-if="loading && !ledSnapshot"
-      class="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900/75"
+      class="qb-panel p-8 text-center text-xs text-[var(--qb-text-3)]"
     >
       正在探测 <code>qnap8528</code> LED 节点...
     </div>
 
     <div
       v-else-if="ledSnapshot && !ledSnapshot.available"
-      class="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-slate-700"
+      class="qb-panel p-8 text-center text-xs text-[var(--qb-text-3)]"
     >
       未在宿主机 sysfs 中探测到 <code>qnap8528::*</code> LED 节点，请确认驱动已加载并挂载 <code>/sys:/host/sys:ro</code>。
     </div>
 
     <template v-else-if="ledSnapshot">
-      <!-- Global Front Panel Brightness Bar -->
-      <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/75">
-        <div class="mb-3 flex flex-wrap items-center justify-between gap-2.5">
-          <div>
-            <div class="flex flex-wrap items-center gap-2">
-              <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">前面板全局亮度</h2>
-              <span
-                class="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium tabular-nums"
-                :class="
-                  displayNightMode
-                    ? 'border-indigo-500/40 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300'
-                    : effectivePanelSynced
-                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                      : 'border-slate-300 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                "
-              >
-                {{
-                  displayNightMode
-                    ? '☾ 夜间熄灯 (0%)'
-                    : effectivePanelSynced
-                      ? `● 当前 ${sliderValue}%`
-                      : `开机未同步 (按 ${sliderValue}% 预览)`
-                }}
-              </span>
-            </div>
-            <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              <code>qnap8528::panel_brightness</code> · 控制所有指示灯的物理总亮度（含背板默认绿闪）；调至 0% 与夜间熄灯完全同步，恢复时回到熄灯前亮度。
-            </p>
+      <!-- Global Front Panel Brightness + Simulated Bezel Strip -->
+      <section class="qb-panel">
+        <div class="qb-panel-head">
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="qb-panel-title">前面板全局亮度</h2>
+            <span
+              class="qb-tag tabular-nums"
+              :class="
+                displayNightMode
+                  ? 'qb-tag-sleep'
+                  : effectivePanelSynced
+                    ? 'qb-tag-ok'
+                    : ''
+              "
+            >
+              {{
+                displayNightMode
+                  ? '☾ 夜间熄灯 (0%)'
+                  : effectivePanelSynced
+                    ? `● ${sliderValue}%`
+                    : `未同步 (预览 ${sliderValue}%)`
+              }}
+            </span>
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
             <button
               type="button"
               :disabled="!isWritable || busyId !== null"
-              class="rounded-lg border px-3 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-45"
-              :class="
-                displayNightMode
-                  ? 'border-amber-500/50 bg-amber-500/15 text-amber-800 hover:bg-amber-500/25 dark:text-amber-300'
-                  : 'border-indigo-500/45 bg-indigo-500/12 text-indigo-700 hover:bg-indigo-500/20 dark:text-indigo-300'
-              "
+              class="qb-btn qb-btn-sm"
+              :class="displayNightMode ? 'qb-btn-accent' : ''"
               @click="handleToggleNightMode"
             >
               {{
@@ -556,448 +570,249 @@ onUnmounted(() => {
             <button
               type="button"
               :disabled="!isWritable || busyId !== null"
-              class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              class="qb-btn qb-btn-sm"
               @click="handleResetIndicators"
             >
-              {{ busyId === 'reset' ? '重置中...' : '重置盘位/USB 为默认' }}
+              {{ busyId === 'reset' ? '重置中...' : '重置盘位/USB 默认' }}
             </button>
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-3">
-          <span class="text-xs tabular-nums text-slate-400">0% 熄灯</span>
-          <input
-            v-model.number="sliderValue"
-            type="range"
-            min="0"
-            :max="ledSnapshot.panel_max || 100"
-            step="1"
-            :disabled="!isWritable"
-            class="h-2 min-w-[160px] flex-1 cursor-pointer accent-sky-500 disabled:cursor-not-allowed"
-            @pointerdown="onBrightnessPointerDown"
-            @keydown="onSliderKeyDown"
-            @keyup="onSliderKeyUp"
-            @input="onSliderInput"
-            @change="onSliderChange"
-          />
-          <span class="text-xs tabular-nums text-slate-400">{{ ledSnapshot.panel_max || 100 }}%</span>
-          <span class="w-12 text-right text-sm font-bold tabular-nums text-slate-800 dark:text-slate-100">
-            {{ sliderValue }}%
-          </span>
-        </div>
-
-        <div class="mt-3 flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
-          <span class="text-[11px] text-slate-400">快捷亮度：</span>
-          <button
-            v-for="pct in brightnessPresets"
-            :key="pct"
-            type="button"
-            :disabled="!isWritable || busyId !== null"
-            class="rounded-md border px-2.5 py-1 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-45"
-            :class="
-              sliderValue === pct && effectivePanelSynced && !displayNightMode
-                ? 'border-sky-500/60 bg-sky-500/15 text-sky-700 dark:text-sky-300'
-                : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300 dark:hover:bg-slate-800'
-            "
-            @click="commitBrightnessPreset(pct)"
-          >
-            {{ pct }}%
-          </button>
-        </div>
-      </section>
-
-      <!-- Block 1: 系统状态 -->
-      <section
-        v-if="statusLed"
-        class="rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/75"
-      >
-        <div class="mb-3">
-          <div class="flex flex-wrap items-center gap-2">
-            <LedLamp
-              :kind="statusLed.kind"
-              :mode="statusLed.mode"
-              :synced="statusLed.synced"
-              :panel-brightness="sliderValue"
-              :panel-synced="effectivePanelSynced"
-              :delay-on-ms="currentDelayFor(statusLed)"
-              :delay-off-ms="currentDelayFor(statusLed)"
-            />
-            <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">系统状态</h2>
-            <code class="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-              {{ statusLed.node_name }}
-            </code>
-            <span
-              v-if="!statusLed.synced"
-              class="inline-flex rounded-full border border-slate-300 bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
-            >
-              未同步 (sysfs=0)
-            </span>
-            <span
-              v-if="hasExternalTrigger(statusLed)"
-              class="inline-flex rounded-full border border-sky-500/35 bg-sky-500/10 px-2 py-0.5 text-[11px] text-sky-700 dark:text-sky-300"
-            >
-              trigger: {{ statusLed.trigger }}
-            </span>
-          </div>
-          <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            红/绿双色系统状态灯，默认 628ms 走 EC 硬件闪烁，也支持自定义软件闪烁间隔与红绿交替闪烁。
-          </p>
-        </div>
-
-        <div class="flex flex-wrap gap-2">
-          <button
-            v-for="mode in statusLed.supported_modes"
-            :key="mode"
-            type="button"
-            :disabled="!isWritable || busyId !== null"
-            class="rounded-lg border px-3 py-1.5 text-xs transition disabled:cursor-not-allowed disabled:opacity-45"
-            :class="modeButtonClass(statusLed, mode)"
-            @click="handleSetMode(statusLed.id, mode)"
-          >
-            {{ modeLabel(statusLed, mode) }}
-          </button>
-        </div>
-
-        <!-- Blink Speed Slider & Presets (visible when in timer blink mode) -->
-        <div
-          v-if="statusLed.has_timer && statusLed.synced && isTimerBlinkMode(statusLed.mode)"
-          class="mt-3 space-y-2 border-t border-slate-100 pt-2.5 text-xs tabular-nums dark:border-slate-800/80"
-        >
-          <div class="flex flex-wrap items-center gap-2.5">
-            <span class="text-[11px] text-slate-500 dark:text-slate-400">闪烁间隔</span>
-            <span class="text-[11px] text-slate-400">快 50ms</span>
-            <input
-              v-model.number="customDelays[statusLed.id]"
-              type="range"
-              min="50"
-              max="2000"
-              step="10"
-              :disabled="!isWritable"
-              class="h-1.5 min-w-[140px] flex-1 cursor-pointer accent-sky-500 disabled:cursor-not-allowed"
-              @input="onDelaySliderInput(statusLed)"
-              @change="commitDelaySlider(statusLed)"
-            />
-            <span class="text-[11px] text-slate-400">慢 2000ms</span>
-            <span class="w-15 text-right font-semibold text-slate-700 dark:text-slate-200">
-              {{ currentDelayFor(statusLed) }} ms
-            </span>
-          </div>
-          <div class="flex flex-wrap items-center gap-1.5">
-            <span class="text-[11px] text-slate-400">快捷：</span>
-            <button
-              v-for="preset in blinkPresetsFor(statusLed)"
-              :key="preset.ms"
-              type="button"
-              :disabled="!isWritable || busyId !== null"
-              class="rounded-md border px-2 py-0.5 text-[11px] font-medium transition disabled:opacity-45"
-              :class="
-                currentDelayFor(statusLed) === preset.ms
-                  ? 'border-sky-500/60 bg-sky-500/15 text-sky-700 dark:text-sky-300'
-                  : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300 dark:hover:bg-slate-800'
-              "
-              @click="handleSetMode(statusLed.id, statusLed.mode, preset.ms)"
-            >
-              {{ preset.ms }}ms<span v-if="preset.hw" class="ml-0.5 opacity-75">(硬件)</span>
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <!-- Block 2: 前置 USB 指示灯 -->
-      <section
-        v-if="usbLed"
-        class="rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/75"
-      >
-        <div class="mb-3">
-          <div class="flex flex-wrap items-center gap-2">
-            <LedLamp
-              :kind="usbLed.kind"
-              :mode="usbLed.mode"
-              :synced="usbLed.synced"
-              :panel-brightness="sliderValue"
-              :panel-synced="effectivePanelSynced"
-              :delay-on-ms="currentDelayFor(usbLed)"
-              :delay-off-ms="currentDelayFor(usbLed)"
-            />
-            <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">前置 USB 指示灯</h2>
-            <code class="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-              {{ usbLed.node_name }}
-            </code>
-            <span
-              v-if="!usbLed.synced"
-              class="inline-flex rounded-full border border-slate-300 bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
-            >
-              未同步 (sysfs=0)
-            </span>
-            <span
-              v-if="hasExternalTrigger(usbLed)"
-              class="inline-flex rounded-full border border-sky-500/35 bg-sky-500/10 px-2 py-0.5 text-[11px] text-sky-700 dark:text-sky-300"
-            >
-              trigger: {{ usbLed.trigger }}
-            </span>
-          </div>
-          <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            前面板 USB 一键拷贝蓝灯，支持常亮、默认 376ms 硬件闪烁与自定义闪烁速度。
-          </p>
-        </div>
-
-        <div class="flex flex-wrap gap-2">
-          <button
-            v-for="mode in usbLed.supported_modes"
-            :key="mode"
-            type="button"
-            :disabled="!isWritable || busyId !== null"
-            class="rounded-lg border px-3 py-1.5 text-xs transition disabled:cursor-not-allowed disabled:opacity-45"
-            :class="modeButtonClass(usbLed, mode)"
-            @click="handleSetMode(usbLed.id, mode)"
-          >
-            {{ modeLabel(usbLed, mode) }}
-          </button>
-        </div>
-
-        <div
-          v-if="usbLed.has_timer && usbLed.synced && isTimerBlinkMode(usbLed.mode)"
-          class="mt-3 space-y-2 border-t border-slate-100 pt-2.5 text-xs tabular-nums dark:border-slate-800/80"
-        >
-          <div class="flex flex-wrap items-center gap-2.5">
-            <span class="text-[11px] text-slate-500 dark:text-slate-400">闪烁间隔</span>
-            <span class="text-[11px] text-slate-400">快 50ms</span>
-            <input
-              v-model.number="customDelays[usbLed.id]"
-              type="range"
-              min="50"
-              max="2000"
-              step="10"
-              :disabled="!isWritable"
-              class="h-1.5 min-w-[140px] flex-1 cursor-pointer accent-sky-500 disabled:cursor-not-allowed"
-              @input="onDelaySliderInput(usbLed)"
-              @change="commitDelaySlider(usbLed)"
-            />
-            <span class="text-[11px] text-slate-400">慢 2000ms</span>
-            <span class="w-15 text-right font-semibold text-slate-700 dark:text-slate-200">
-              {{ currentDelayFor(usbLed) }} ms
-            </span>
-          </div>
-          <div class="flex flex-wrap items-center gap-1.5">
-            <span class="text-[11px] text-slate-400">快捷：</span>
-            <button
-              v-for="preset in blinkPresetsFor(usbLed)"
-              :key="preset.ms"
-              type="button"
-              :disabled="!isWritable || busyId !== null"
-              class="rounded-md border px-2 py-0.5 text-[11px] font-medium transition disabled:opacity-45"
-              :class="
-                currentDelayFor(usbLed) === preset.ms
-                  ? 'border-sky-500/60 bg-sky-500/15 text-sky-700 dark:text-sky-300'
-                  : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300 dark:hover:bg-slate-800'
-              "
-              @click="handleSetMode(usbLed.id, usbLed.mode, preset.ms)"
-            >
-              {{ preset.ms }}ms<span v-if="preset.hw" class="ml-0.5 opacity-75">(硬件)</span>
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <!-- Block 3: HDD1-4 -->
-      <section
-        v-if="hddLeds.length > 0"
-        class="rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/75"
-      >
-        <div class="mb-3">
-          <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">HDD1–4（3.5 寸 SATA 机械盘位）</h2>
-          <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            未设置红灯覆盖时，盘位绿灯由 SBR00 背板硬件直控并随硬盘读写自动闪烁（页面绿灯仅为示意动画，不反映真实实时读写闪烁）；设置红闪定位支持 110ms 硬件闪烁与自定义闪烁速度。
-          </p>
-        </div>
-
-        <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <article
-            v-for="item in hddLeds"
-            :key="item.id"
-            class="flex flex-col justify-between gap-2.5 rounded-lg border border-slate-200 bg-slate-50/60 p-3.5 dark:border-slate-800 dark:bg-slate-950/40"
-          >
-            <div>
-              <div class="flex flex-wrap items-center gap-2">
-                <LedLamp
-                  :kind="item.kind"
-                  :mode="item.mode"
-                  :synced="item.synced"
-                  :panel-brightness="sliderValue"
-                  :panel-synced="effectivePanelSynced"
-                  :delay-on-ms="currentDelayFor(item)"
-                  :delay-off-ms="currentDelayFor(item)"
-                />
-                <span class="text-xs font-semibold text-slate-900 dark:text-slate-100">{{ item.label }}</span>
-                <code class="text-[10.5px] text-slate-400">{{ item.node_name }}</code>
-                <span
-                  v-if="hasExternalTrigger(item)"
-                  class="inline-flex rounded-full border border-sky-500/35 bg-sky-500/10 px-2 py-0.5 text-[10.5px] text-sky-700 dark:text-sky-300"
-                >
-                  {{ item.trigger }}
-                </span>
-              </div>
+        <div class="qb-panel-body flex flex-col gap-3.5">
+          <!-- Simulated TS-466C Front Bezel Strip -->
+          <div class="bezel-strip">
+            <div class="flex items-center gap-2.5">
+              <span class="qb-mono text-[11px] tracking-[0.08em] text-[var(--qb-text-3)]">
+                QNAP TS-466C FRONT BEZEL
+              </span>
+              <span class="qb-badge-xs qb-mono tabular-nums">亮度 {{ sliderValue }}%</span>
             </div>
 
-            <div class="flex flex-wrap gap-1.5">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <template v-for="(item, idx) in indicatorLeds" :key="'bz-' + item.id">
+                <span
+                  v-if="shouldShowBezelDivider(idx)"
+                  class="mx-1 h-[22px] w-px shrink-0 bg-[var(--qb-border-strong)]"
+                  aria-hidden="true"
+                ></span>
+                <button
+                  type="button"
+                  class="bezel-node"
+                  :class="{ 'is-selected': selectedBezelId === item.id }"
+                  @click="selectedBezelId = item.id"
+                >
+                  <LedLamp
+                    :kind="item.kind"
+                    :mode="item.mode"
+                    :synced="item.synced"
+                    :panel-brightness="sliderValue"
+                    :panel-synced="effectivePanelSynced"
+                    :delay-on-ms="currentDelayFor(item)"
+                    :delay-off-ms="currentDelayFor(item)"
+                  />
+                  <span class="qb-mono">{{ bezelLabel(item) }}</span>
+                </button>
+              </template>
+            </div>
+          </div>
+
+          <!-- Smooth Brightness Slider + Segmented Presets -->
+          <div class="flex flex-wrap items-center gap-3">
+            <span class="qb-mono tabular-nums text-[11px] text-[var(--qb-text-3)]">0%</span>
+            <input
+              v-model.number="sliderValue"
+              type="range"
+              min="0"
+              :max="ledSnapshot.panel_max || 100"
+              step="1"
+              aria-label="前面板全局亮度"
+              :disabled="!isWritable"
+              class="qb-range h-1.5 min-w-[160px] flex-1"
+              @pointerdown="onBrightnessPointerDown"
+              @keydown="onSliderKeyDown"
+              @keyup="onSliderKeyUp"
+              @input="onSliderInput"
+              @change="onSliderChange"
+            />
+            <span class="qb-mono tabular-nums text-[11px] text-[var(--qb-text-3)]">{{ ledSnapshot.panel_max || 100 }}%</span>
+            <strong class="qb-mono tabular-nums w-11 text-right text-sm text-[var(--qb-text-1)]">
+              {{ sliderValue }}%
+            </strong>
+            <div class="qb-seg" role="group" aria-label="快捷亮度档位">
               <button
-                v-for="mode in item.supported_modes"
-                :key="mode"
+                v-for="pct in brightnessPresets"
+                :key="pct"
                 type="button"
                 :disabled="!isWritable || busyId !== null"
-                class="rounded-md border px-2.5 py-1 text-xs transition disabled:cursor-not-allowed disabled:opacity-45"
-                :class="modeButtonClass(item, mode)"
-                @click="handleSetMode(item.id, mode)"
+                :class="{ 'is-active': sliderValue === pct && effectivePanelSynced && !displayNightMode }"
+                @click="commitBrightnessPreset(pct)"
               >
-                {{ modeLabel(item, mode) }}
+                {{ pct }}%
               </button>
             </div>
-
-            <div
-              v-if="item.has_timer && item.synced && isTimerBlinkMode(item.mode)"
-              class="space-y-1.5 border-t border-slate-200/70 pt-2 text-[11px] tabular-nums dark:border-slate-800"
-            >
-              <div class="flex items-center gap-2">
-                <span class="text-slate-500 dark:text-slate-400">速度</span>
-                <input
-                  v-model.number="customDelays[item.id]"
-                  type="range"
-                  min="50"
-                  max="2000"
-                  step="10"
-                  :disabled="!isWritable"
-                  class="h-1.5 min-w-[90px] flex-1 cursor-pointer accent-sky-500 disabled:cursor-not-allowed"
-                  @input="onDelaySliderInput(item)"
-                  @change="commitDelaySlider(item)"
-                />
-                <span class="w-14 text-right font-semibold text-slate-700 dark:text-slate-200">
-                  {{ currentDelayFor(item) }} ms
-                </span>
-              </div>
-              <div class="flex flex-wrap items-center gap-1">
-                <button
-                  v-for="preset in blinkPresetsFor(item)"
-                  :key="preset.ms"
-                  type="button"
-                  :disabled="!isWritable || busyId !== null"
-                  class="rounded-md border px-1.5 py-0.5 font-medium transition disabled:opacity-45"
-                  :class="
-                    currentDelayFor(item) === preset.ms
-                      ? 'border-sky-500/60 bg-sky-500/15 text-sky-700 dark:text-sky-300'
-                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
-                  "
-                  @click="handleSetMode(item.id, item.mode, preset.ms)"
-                >
-                  {{ preset.ms }}ms<span v-if="preset.hw" class="ml-0.5 opacity-75">硬件</span>
-                </button>
-              </div>
-            </div>
-          </article>
+          </div>
         </div>
       </section>
 
-      <!-- Block 4: SSD1-2 -->
-      <section
-        v-if="m2Leds.length > 0"
-        class="rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/75"
-      >
-        <div class="mb-3">
-          <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">SSD1–2（M.2 NVMe 槽位）</h2>
-          <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            EC 同时接管绿色活动灯与红色故障/定位灯，支持默认 110ms 硬件闪烁与自定义闪烁速度。
-          </p>
+      <!-- High-Density Hardware LED Node Matrix -->
+      <section class="qb-panel">
+        <div class="qb-panel-head">
+          <h2 class="qb-panel-title">指示灯节点矩阵</h2>
         </div>
 
-        <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <article
-            v-for="item in m2Leds"
-            :key="item.id"
-            class="flex flex-col justify-between gap-2.5 rounded-lg border border-slate-200 bg-slate-50/60 p-3.5 dark:border-slate-800 dark:bg-slate-950/40"
-          >
-            <div>
-              <div class="flex flex-wrap items-center gap-2">
-                <LedLamp
-                  :kind="item.kind"
-                  :mode="item.mode"
-                  :synced="item.synced"
-                  :panel-brightness="sliderValue"
-                  :panel-synced="effectivePanelSynced"
-                  :delay-on-ms="currentDelayFor(item)"
-                  :delay-off-ms="currentDelayFor(item)"
-                />
-                <span class="text-xs font-semibold text-slate-900 dark:text-slate-100">{{ item.label }}</span>
-                <code class="text-[10.5px] text-slate-400">{{ item.node_name }}</code>
-                <span
-                  v-if="!item.synced"
-                  class="inline-flex rounded-full border border-slate-300 bg-slate-100 px-1.5 py-0.5 text-[10.5px] text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400"
-                >
-                  未同步 (sysfs=0)
-                </span>
-                <span
-                  v-if="hasExternalTrigger(item)"
-                  class="inline-flex rounded-full border border-sky-500/35 bg-sky-500/10 px-2 py-0.5 text-[10.5px] text-sky-700 dark:text-sky-300"
-                >
-                  {{ item.trigger }}
-                </span>
-              </div>
-            </div>
-
-            <div class="flex flex-wrap gap-1.5">
-              <button
-                v-for="mode in item.supported_modes"
-                :key="mode"
-                type="button"
-                :disabled="!isWritable || busyId !== null"
-                class="rounded-md border px-2.5 py-1 text-xs transition disabled:cursor-not-allowed disabled:opacity-45"
-                :class="modeButtonClass(item, mode)"
-                @click="handleSetMode(item.id, mode)"
+        <div class="overflow-x-auto">
+          <table class="qb-tbl">
+            <thead>
+              <tr>
+                <th>灯位 / sysfs 节点</th>
+                <th>当前状态</th>
+                <th>模式切换</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="item in indicatorLeds"
+                :key="item.id"
+                :class="selectedBezelId === item.id ? 'led-row-selected' : ''"
+                @click="selectedBezelId = item.id"
               >
-                {{ modeLabel(item, mode) }}
-              </button>
-            </div>
+                <td class="w-[230px]">
+                  <div class="flex items-center gap-2.5">
+                    <LedLamp
+                      :kind="item.kind"
+                      :mode="item.mode"
+                      :synced="item.synced"
+                      :panel-brightness="sliderValue"
+                      :panel-synced="effectivePanelSynced"
+                      :delay-on-ms="currentDelayFor(item)"
+                      :delay-off-ms="currentDelayFor(item)"
+                    />
+                    <div class="min-w-0">
+                      <div class="flex flex-wrap items-center gap-1.5 font-semibold text-[var(--qb-text-1)]">
+                        <span>{{ item.label }}</span>
+                        <span
+                          v-if="!item.synced && item.kind !== 'hdd'"
+                          class="qb-badge-xs qb-mono"
+                        >
+                          未同步
+                        </span>
+                        <span
+                          v-if="hasExternalTrigger(item)"
+                          class="qb-tag qb-tag-accent qb-mono"
+                        >
+                          {{ item.trigger }}
+                        </span>
+                      </div>
+                      <code class="qb-mono text-[10.5px] text-[var(--qb-text-3)]">{{ item.node_name }}</code>
+                    </div>
+                  </div>
+                </td>
 
-            <div
-              v-if="item.has_timer && item.synced && isTimerBlinkMode(item.mode)"
-              class="space-y-1.5 border-t border-slate-200/70 pt-2 text-[11px] tabular-nums dark:border-slate-800"
-            >
-              <div class="flex items-center gap-2">
-                <span class="text-slate-500 dark:text-slate-400">速度</span>
-                <input
-                  v-model.number="customDelays[item.id]"
-                  type="range"
-                  min="50"
-                  max="2000"
-                  step="10"
-                  :disabled="!isWritable"
-                  class="h-1.5 min-w-[90px] flex-1 cursor-pointer accent-sky-500 disabled:cursor-not-allowed"
-                  @input="onDelaySliderInput(item)"
-                  @change="commitDelaySlider(item)"
-                />
-                <span class="w-14 text-right font-semibold text-slate-700 dark:text-slate-200">
-                  {{ currentDelayFor(item) }} ms
-                </span>
-              </div>
-              <div class="flex flex-wrap items-center gap-1">
-                <button
-                  v-for="preset in blinkPresetsFor(item)"
-                  :key="preset.ms"
-                  type="button"
-                  :disabled="!isWritable || busyId !== null"
-                  class="rounded-md border px-1.5 py-0.5 font-medium transition disabled:opacity-45"
-                  :class="
-                    currentDelayFor(item) === preset.ms
-                      ? 'border-sky-500/60 bg-sky-500/15 text-sky-700 dark:text-sky-300'
-                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
-                  "
-                  @click="handleSetMode(item.id, item.mode, preset.ms)"
-                >
-                  {{ preset.ms }}ms<span v-if="preset.hw" class="ml-0.5 opacity-75">硬件</span>
-                </button>
-              </div>
-            </div>
-          </article>
+                <td class="w-[175px] text-[11.5px] text-[var(--qb-text-2)]">
+                  <div>{{ modeLabel(item, item.mode) }}</div>
+                  <div class="text-[10.5px] text-[var(--qb-text-3)]">{{ itemDescription(item) }}</div>
+                </td>
+
+                <td>
+                  <div class="flex flex-wrap gap-1.5">
+                    <button
+                      v-for="mode in item.supported_modes"
+                      :key="mode"
+                      type="button"
+                      :disabled="!isWritable || busyId !== null"
+                      class="qb-btn qb-btn-xs"
+                      :class="modeButtonClass(item, mode)"
+                      @click.stop="handleSetMode(item.id, mode)"
+                    >
+                      {{ modeLabel(item, mode) }}
+                    </button>
+                  </div>
+
+                  <!-- Blink Frequency Micro-Slider (Contextual: only shown in timer blink mode) -->
+                  <div
+                    v-if="item.has_timer && item.synced && isTimerBlinkMode(item.mode)"
+                    class="qb-mono tabular-nums mt-2 flex flex-wrap items-center gap-2 border-t border-[var(--qb-border)] pt-2"
+                    @click.stop
+                  >
+                    <span class="text-[10.5px] text-[var(--qb-text-3)]">间隔</span>
+                    <input
+                      v-model.number="customDelays[item.id]"
+                      type="range"
+                      min="50"
+                      max="2000"
+                      step="10"
+                      :aria-label="`${item.label} 闪烁间隔`"
+                      :disabled="!isWritable"
+                      class="qb-range h-1.5 w-36"
+                      @input="onDelaySliderInput(item)"
+                      @change="commitDelaySlider(item)"
+                    />
+                    <span class="min-w-[52px] text-[11px] font-semibold text-[var(--qb-text-1)]">
+                      {{ currentDelayFor(item) }}ms
+                    </span>
+                    <button
+                      v-for="preset in blinkPresetsFor(item)"
+                      :key="preset.ms"
+                      type="button"
+                      :disabled="!isWritable || busyId !== null"
+                      class="qb-btn qb-btn-xs"
+                      :class="currentDelayFor(item) === preset.ms ? 'qb-btn-accent' : ''"
+                      @click="handleSetMode(item.id, item.mode, preset.ms)"
+                    >
+                      {{ preset.ms }}ms<span v-if="preset.hw" class="ml-0.5 opacity-75">硬件</span>
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </section>
     </template>
   </div>
 </template>
+
+<style scoped>
+.bezel-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 12px 16px;
+  background: var(--qb-bg-subtle);
+  border: 1px solid var(--qb-border);
+  border-radius: 7px;
+}
+
+.bezel-node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-width: 48px;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--qb-text-2);
+  padding: 5px 7px;
+  border-radius: 5px;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.bezel-node:hover {
+  background: var(--qb-bg-hover);
+  color: var(--qb-text-1);
+}
+
+.bezel-node.is-selected {
+  background: var(--qb-bg-active);
+  color: var(--qb-accent);
+  font-weight: 600;
+}
+
+.led-row-selected :deep(td),
+.led-row-selected td {
+  background: var(--qb-bg-active);
+}
+</style>

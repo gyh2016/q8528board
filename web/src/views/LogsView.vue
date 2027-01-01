@@ -4,7 +4,12 @@ import { fetchFanLogs } from '../api/client'
 import ToggleSwitch from '../components/ToggleSwitch.vue'
 import { onFanLogAppend } from '../composables/useTelemetry'
 
+type LogLevelFilter = 'ALL' | 'RELOAD' | 'STATE' | 'INFO' | 'WARN' | 'ERROR'
+
+const levelOptions: LogLevelFilter[] = ['ALL', 'RELOAD', 'STATE', 'INFO', 'WARN', 'ERROR']
+
 const lineLimit = ref<100 | 300 | 500>(100)
+const levelFilter = ref<LogLevelFilter>('ALL')
 const autoFollow = ref(true)
 const keyword = ref('')
 const available = ref(true)
@@ -12,7 +17,7 @@ const loading = ref(true)
 const error = ref<string | null>(null)
 const copied = ref(false)
 const lines = ref<string[]>([])
-const preRef = ref<HTMLPreElement | null>(null)
+const boxRef = ref<HTMLDivElement | null>(null)
 
 async function loadLogs() {
   loading.value = true
@@ -32,29 +37,45 @@ async function loadLogs() {
 async function scrollToBottom() {
   if (!autoFollow.value) return
   await nextTick()
-  if (preRef.value) {
-    preRef.value.scrollTop = preRef.value.scrollHeight
+  if (boxRef.value) {
+    boxRef.value.scrollTop = boxRef.value.scrollHeight
   }
 }
 
 const filteredLines = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
-  if (!kw) return lines.value
-  return lines.value.filter((line) => line.toLowerCase().includes(kw))
+  const lv = levelFilter.value
+  return lines.value.filter((line) => {
+    if (lv !== 'ALL') {
+      const upper = line.toUpperCase()
+      if (lv === 'ERROR') {
+        if (!upper.includes('ERROR') && !upper.includes('FAIL') && !upper.includes('FAULT')) {
+          return false
+        }
+      } else if (!upper.includes(lv)) {
+        return false
+      }
+    }
+    if (kw && !line.toLowerCase().includes(kw)) return false
+    return true
+  })
 })
 
-function lineClass(line: string): string {
+function lineColor(line: string): string {
   const upper = line.toUpperCase()
   if (upper.includes('ERROR') || upper.includes('FAIL') || upper.includes('FAULT')) {
-    return 'text-rose-400'
+    return '#fb7185'
   }
-  if (upper.includes('RELOAD') || upper.includes('MODE')) {
-    return 'text-emerald-400'
+  if (upper.includes('RELOAD') || upper.includes('MODE') || upper.includes('TEST')) {
+    return '#34d399'
   }
   if (upper.includes('WARN')) {
-    return 'text-amber-400'
+    return '#fbbf24'
   }
-  return 'text-slate-200'
+  if (upper.includes('INFO')) {
+    return '#a1a1aa'
+  }
+  return '#e4e4e7'
 }
 
 async function copyAll() {
@@ -95,56 +116,59 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/75">
-    <div class="flex flex-wrap items-center justify-between gap-2.5">
-      <div class="flex flex-wrap items-center gap-2">
-        <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">
-          宿主机温控日志
-        </h2>
-        <code class="rounded bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-          /tmp/qnap8528_fan.log
-        </code>
-        <ToggleSwitch
-          v-model="autoFollow"
-          label="自动跟随"
-          on-text="开"
-          off-text="关"
-          aria-label="切换日志自动跟随开关"
-        />
+  <section class="qb-panel">
+    <div class="qb-panel-head">
+      <div class="flex flex-wrap items-center gap-2.5">
+        <h2 class="qb-panel-title">宿主机温控日志</h2>
+        <code class="qb-badge-xs qb-mono">/tmp/qnap8528_fan.log</code>
+        <div class="qb-seg" role="group" aria-label="日志级别筛选">
+          <button
+            v-for="lv in levelOptions"
+            :key="lv"
+            type="button"
+            class="qb-mono"
+            :class="{ 'is-active': levelFilter === lv }"
+            @click="levelFilter = lv"
+          >
+            {{ lv }}
+          </button>
+        </div>
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
-        <div class="inline-flex overflow-hidden rounded-lg border border-slate-200 text-xs dark:border-slate-700">
+        <input
+          v-model="keyword"
+          type="search"
+          placeholder="筛选关键词..."
+          aria-label="筛选日志关键词"
+          class="qb-input w-44 sm:w-48"
+        />
+
+        <div class="qb-seg" role="group" aria-label="日志行数限制">
           <button
             v-for="n in ([100, 300, 500] as const)"
             :key="n"
             type="button"
-            class="border-l border-slate-200 px-2.5 py-1 first:border-l-0 dark:border-slate-700"
-            :class="lineLimit === n ? 'bg-sky-500/15 font-semibold text-sky-600 dark:text-sky-400' : 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'"
+            :class="{ 'is-active': lineLimit === n }"
             @click="lineLimit = n"
           >
             {{ n }} 行
           </button>
         </div>
 
-        <input
-          v-model="keyword"
-          type="search"
-          placeholder="筛选关键词 (如 reload / mode)"
-          class="w-48 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-950"
+        <ToggleSwitch
+          v-model="autoFollow"
+          label="自动跟随"
+          aria-label="切换日志自动跟随开关"
         />
 
-        <button
-          type="button"
-          class="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-          @click="loadLogs"
-        >
+        <button type="button" class="qb-btn qb-btn-sm" @click="loadLogs">
           刷新
         </button>
         <button
           type="button"
           :disabled="filteredLines.length === 0"
-          class="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+          class="qb-btn qb-btn-sm"
           @click="copyAll"
         >
           {{ copied ? '已复制 ✓' : '复制' }}
@@ -152,28 +176,41 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div
-      v-if="error"
-      class="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-300"
-    >
-      {{ error }}
+    <div v-if="error" role="alert" class="p-4">
+      <div class="qb-notice qb-notice-rose">
+        <span>▲ {{ error }}</span>
+        <button type="button" class="qb-btn qb-btn-xs" @click="loadLogs">重试</button>
+      </div>
     </div>
 
     <div
       v-else-if="!loading && !available"
-      class="rounded-lg border border-dashed border-slate-300 p-6 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400"
+      class="p-8 text-center text-xs text-[var(--qb-text-2)]"
     >
-      <p class="font-medium text-slate-700 dark:text-slate-200">未检测到宿主机温控日志文件</p>
-      <p class="mt-1">
-        请确认宿主机 <code>fan_ctrl.sh</code> 已启动并在 <code>docker-compose.yml</code> 中只读挂载：
-        <code>/tmp:/host/tmp:ro</code>（配合 <code>Q8528_FAN_LOG=/host/tmp/qnap8528_fan.log</code>）
+      <p class="font-semibold text-[var(--qb-text-1)]">未检测到宿主机温控日志文件</p>
+      <p class="mt-1.5 text-[var(--qb-text-3)]">
+        请确认宿主机 <code>fan_ctrl.sh</code> 已启动并在 <code>docker-compose.yml</code> 中只读挂载
+        <code>/tmp:/host/tmp:ro</code>（配合 <code>Q8528_FAN_LOG=/host/tmp/qnap8528_fan.log</code>）。
       </p>
     </div>
 
-    <pre
-      v-else
-      ref="preRef"
-      class="max-h-[65vh] min-h-[260px] overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-3.5 font-mono text-xs leading-6"
-    ><template v-if="filteredLines.length === 0"><span class="text-slate-500">{{ loading ? '正在读取日志...' : '暂无匹配日志行' }}</span></template><template v-else><div v-for="(line, i) in filteredLines" :key="i" :class="lineClass(line)">{{ line }}</div></template></pre>
+    <div v-else ref="boxRef" class="qb-log-box">
+      <div v-if="filteredLines.length === 0" class="text-[#71717a]">
+        {{ loading ? '正在读取日志...' : '暂无匹配日志行' }}
+      </div>
+      <template v-else>
+        <div
+          v-for="(line, i) in filteredLines"
+          :key="i"
+          class="flex gap-3 whitespace-pre-wrap break-all"
+          :style="{ color: lineColor(line) }"
+        >
+          <span class="tabular-nums w-8 shrink-0 select-none text-right text-[#52525b]">
+            {{ i + 1 }}
+          </span>
+          <span class="min-w-0 flex-1">{{ line }}</span>
+        </div>
+      </template>
+    </div>
   </section>
 </template>

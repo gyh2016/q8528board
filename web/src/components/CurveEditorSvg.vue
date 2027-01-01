@@ -196,10 +196,15 @@ function clientToSvg(e: PointerEvent): { x: number; y: number } | null {
   }
 }
 
+let didDragMove = false
+let justDragged = false
+
 function startDrag(idx: number, e: PointerEvent) {
   if (props.disabled) return
+  e.preventDefault()
   e.stopPropagation()
   dragIndex.value = idx
+  didDragMove = false
   const target = e.currentTarget as Element
   target.setPointerCapture?.(e.pointerId)
 }
@@ -218,6 +223,7 @@ function onPointerMove(e: PointerEvent) {
   const maxT = idx < nodes.length - 1 ? nodes[idx + 1].temp - 1 : TEMP_MAX
   nextTemp = Math.max(minT, Math.min(maxT, nextTemp))
   const nextVal = valueForY(pos.y)
+  didDragMove = true
 
   if (props.unit === 'rpm') {
     const pts = props.rpmPoints.map((p) => ({ ...p }))
@@ -231,12 +237,19 @@ function onPointerMove(e: PointerEvent) {
 }
 
 function endDrag() {
+  if (dragIndex.value !== null && didDragMove) {
+    justDragged = true
+    window.setTimeout(() => {
+      justDragged = false
+    }, 120)
+  }
   dragIndex.value = null
+  didDragMove = false
 }
 
-function onCanvasClick(e: PointerEvent) {
-  if (props.disabled || dragIndex.value !== null) return
-  const pos = clientToSvg(e)
+function onCanvasClick(e: MouseEvent) {
+  if (props.disabled || dragIndex.value !== null || justDragged) return
+  const pos = clientToSvg(e as unknown as PointerEvent)
   if (!pos) return
   if (
     pos.x < PAD.left ||
@@ -283,7 +296,7 @@ function removePoint(idx: number) {
 </script>
 
 <template>
-  <div class="relative rounded-lg border border-slate-200 bg-slate-50/70 p-2 dark:border-slate-800 dark:bg-slate-950/60">
+  <div class="relative rounded-[var(--qb-radius-sm)] border border-[var(--qb-border)] bg-[var(--qb-bg-subtle)] p-2">
     <svg
       ref="svgRef"
       :viewBox="`0 0 ${W} ${H}`"
@@ -302,7 +315,8 @@ function removePoint(idx: number) {
         :y="yForValue(Math.max(clampLow, clampHigh))"
         :width="PLOT_W"
         :height="Math.max(0, yForValue(Math.min(clampLow, clampHigh)) - yForValue(Math.max(clampLow, clampHigh)))"
-        class="fill-sky-500/8"
+        fill="var(--qb-accent)"
+        fill-opacity="0.06"
       />
 
       <!-- Forbidden low-speed zone (<900 RPM or <40 PWM) -->
@@ -311,15 +325,16 @@ function removePoint(idx: number) {
         :y="yForValue(forbiddenLineValue)"
         :width="PLOT_W"
         :height="PAD.top + PLOT_H - yForValue(forbiddenLineValue)"
-        class="fill-rose-500/12"
+        fill="var(--qb-rose)"
+        fill-opacity="0.09"
       />
       <text
         :x="PAD.left + 8"
-        :y="yForValue(forbiddenLineValue) + 17"
+        :y="yForValue(forbiddenLineValue) + 16"
         font-size="9.5"
-        class="fill-rose-500/90"
+        fill="var(--qb-rose)"
       >
-        {{ unit === 'rpm' ? '非单调低速区 (< 900 RPM · 转速模式限制下限 900)' : '禁区：PWM < 40（宿主机强制防停转）' }}
+        {{ unit === 'rpm' ? '非单调低速区 (< 900 RPM)' : '禁区 PWM < 40 (防停转)' }}
       </text>
 
       <!-- Horizontal grid -->
@@ -329,15 +344,16 @@ function removePoint(idx: number) {
           :y1="yForValue(v)"
           :x2="PAD.left + PLOT_W"
           :y2="yForValue(v)"
-          class="stroke-slate-200 dark:stroke-slate-800"
+          stroke="var(--qb-border)"
           stroke-width="1"
         />
         <text
           :x="PAD.left - 6"
           :y="yForValue(v) + 3.5"
           text-anchor="end"
-          class="fill-slate-400 dark:fill-slate-500"
-          font-size="10"
+          fill="var(--qb-text-3)"
+          font-size="9.5"
+          class="qb-mono"
         >
           {{ v }}
         </text>
@@ -350,17 +366,19 @@ function removePoint(idx: number) {
           :y1="PAD.top"
           :x2="xForTemp(t)"
           :y2="PAD.top + PLOT_H"
-          class="stroke-slate-200/80 dark:stroke-slate-800/80"
+          stroke="var(--qb-border)"
+          stroke-opacity="0.7"
           stroke-width="1"
         />
         <text
           :x="xForTemp(t)"
           :y="H - 12"
           text-anchor="middle"
-          class="fill-slate-400 dark:fill-slate-500"
-          font-size="10"
+          fill="var(--qb-text-3)"
+          font-size="9.5"
+          class="qb-mono"
         >
-          {{ t }}°C
+          {{ t }}°
         </text>
       </g>
 
@@ -370,7 +388,7 @@ function removePoint(idx: number) {
         :y1="yForValue(clampLow)"
         :x2="PAD.left + PLOT_W"
         :y2="yForValue(clampLow)"
-        stroke="#f59e0b"
+        stroke="var(--qb-amber)"
         stroke-dasharray="5 3"
         stroke-width="1.2"
       />
@@ -378,9 +396,10 @@ function removePoint(idx: number) {
         :x="PAD.left + 6"
         :y="yForValue(clampLow) - 5"
         font-size="9.5"
-        fill="#f59e0b"
+        fill="var(--qb-amber)"
+        class="qb-mono"
       >
-        {{ unit === 'rpm' ? `最低转速 = ${minRpm} RPM (PWM ${minPwm})` : `MIN_PWM = ${minPwm}` }}
+        {{ unit === 'rpm' ? `MIN = ${minRpm} RPM` : `MIN_PWM = ${minPwm}` }}
       </text>
 
       <line
@@ -389,7 +408,7 @@ function removePoint(idx: number) {
         :y1="yForValue(clampHigh)"
         :x2="PAD.left + PLOT_W"
         :y2="yForValue(clampHigh)"
-        stroke="#f59e0b"
+        stroke="var(--qb-amber)"
         stroke-dasharray="5 3"
         stroke-width="1.2"
       />
@@ -401,9 +420,9 @@ function removePoint(idx: number) {
           :y1="testRefY"
           :x2="PAD.left + PLOT_W"
           :y2="testRefY"
-          stroke="#a855f7"
+          stroke="var(--qb-purple)"
           stroke-dasharray="6 3"
-          stroke-width="1.6"
+          stroke-width="1.5"
         />
         <text
           :x="PAD.left + PLOT_W - 6"
@@ -411,9 +430,10 @@ function removePoint(idx: number) {
           text-anchor="end"
           font-size="9.5"
           font-weight="600"
-          fill="#a855f7"
+          fill="var(--qb-purple)"
+          class="qb-mono"
         >
-          试速目标 {{ testTargetRpm }} RPM (PWM {{ testTargetPwm }})
+          试速 {{ testTargetRpm }} RPM (PWM {{ testTargetPwm }})
         </text>
       </g>
 
@@ -425,16 +445,16 @@ function removePoint(idx: number) {
           :y1="PAD.top + PLOT_H"
           :x2="xForTemp(displayNodes[0].temp)"
           :y2="PAD.top + PLOT_H"
-          stroke="#38bdf8"
-          stroke-width="2"
-          stroke-dasharray="5 4"
+          stroke="var(--qb-accent)"
+          stroke-width="1.8"
+          stroke-dasharray="4 4"
         />
         <line
           :x1="xForTemp(displayNodes[0].temp)"
           :y1="PAD.top + PLOT_H"
           :x2="xForTemp(displayNodes[0].temp)"
           :y2="yForValue(displayNodes[0].value)"
-          stroke="#38bdf8"
+          stroke="var(--qb-accent)"
           stroke-width="1.2"
           stroke-dasharray="2 3"
         />
@@ -442,8 +462,8 @@ function removePoint(idx: number) {
         <!-- Main interpolated segments + plateau -->
         <polyline
           fill="none"
-          stroke="#38bdf8"
-          stroke-width="2.5"
+          stroke="var(--qb-accent)"
+          stroke-width="2.4"
           stroke-linejoin="round"
           :points="activeCurvePolyline"
         />
@@ -456,27 +476,42 @@ function removePoint(idx: number) {
           :y1="PAD.top"
           :x2="xForTemp(currentTemp)"
           :y2="PAD.top + PLOT_H"
-          stroke="#10b981"
+          stroke="var(--qb-emerald)"
           stroke-dasharray="4 3"
-          stroke-width="1.4"
+          stroke-width="1.3"
         />
         <g v-if="liveDot">
-          <circle :cx="liveDot.x" :cy="liveDot.y" r="8" fill="#10b981" fill-opacity="0.22" />
-          <circle :cx="liveDot.x" :cy="liveDot.y" r="4.2" fill="#10b981" />
+          <circle :cx="liveDot.x" :cy="liveDot.y" r="8" fill="var(--qb-emerald)" fill-opacity="0.22" />
+          <circle :cx="liveDot.x" :cy="liveDot.y" r="4" fill="var(--qb-emerald)" />
           <rect
             :x="calloutX"
             :y="calloutY"
-            width="144"
+            width="154"
             height="35"
             rx="5"
-            class="fill-white/95 stroke-emerald-500/70 dark:fill-slate-900/95"
+            fill="var(--qb-bg-surface)"
+            stroke="var(--qb-emerald)"
+            stroke-opacity="0.65"
             stroke-width="1"
           />
-          <text :x="calloutX + 8" :y="calloutY + 14" font-size="10" font-weight="700" fill="#10b981">
+          <text
+            :x="calloutX + 8"
+            :y="calloutY + 14"
+            font-size="10"
+            font-weight="600"
+            fill="var(--qb-emerald)"
+            class="qb-mono"
+          >
             当前 {{ liveDot.temp.toFixed(1) }}°C
           </text>
-          <text :x="calloutX + 8" :y="calloutY + 27" font-size="10" class="fill-slate-700 dark:fill-slate-200">
-            <template v-if="liveDot.pwm === 0">不提速 (0)</template>
+          <text
+            :x="calloutX + 8"
+            :y="calloutY + 27"
+            font-size="10"
+            fill="var(--qb-text-2)"
+            class="qb-mono"
+          >
+            <template v-if="liveDot.pwm === 0">低于首点 · 不提速</template>
             <template v-else>{{ liveDot.rpm }} RPM (PWM {{ liveDot.pwm }})</template>
           </text>
         </g>
@@ -490,13 +525,13 @@ function removePoint(idx: number) {
         @pointerdown="startDrag(idx, $event)"
         @dblclick.stop="removePoint(idx)"
       >
-        <circle :cx="xForTemp(pt.temp)" :cy="yForValue(pt.value)" r="13" fill="transparent" />
+        <circle :cx="xForTemp(pt.temp)" :cy="yForValue(pt.value)" r="15" fill="transparent" />
         <circle
           :cx="xForTemp(pt.temp)"
           :cy="yForValue(pt.value)"
-          :r="dragIndex === idx ? 6.5 : 5"
-          class="fill-white dark:fill-slate-900"
-          stroke="#38bdf8"
+          :r="dragIndex === idx ? 7 : 5.5"
+          fill="var(--qb-bg-surface)"
+          stroke="var(--qb-accent)"
           stroke-width="2.4"
         />
         <text
@@ -504,7 +539,9 @@ function removePoint(idx: number) {
           :y="nodeLabelPos(idx).y"
           :text-anchor="nodeLabelPos(idx).anchor"
           font-size="9.5"
-          class="pointer-events-none fill-slate-700 font-medium dark:fill-slate-200"
+          font-weight="500"
+          fill="var(--qb-text-1)"
+          class="pointer-events-none qb-mono"
         >
           {{ pt.temp }}°:{{ pt.value }}
         </text>
@@ -516,14 +553,13 @@ function removePoint(idx: number) {
       v-if="displayNodes.length === 0"
       class="pointer-events-none absolute inset-0 flex items-center justify-center"
     >
-      <div class="rounded-lg border border-slate-300 bg-white/90 px-3.5 py-2 text-xs text-slate-600 shadow-xs dark:border-slate-700 dark:bg-slate-900/90 dark:text-slate-300">
-        当前通道未启用（曲线留空）· 点击空白处或右侧「启用通道」添加节点
+      <div class="rounded-[var(--qb-radius-sm)] border border-[var(--qb-border)] bg-[var(--qb-bg-surface)] px-3 py-1.5 text-xs text-[var(--qb-text-2)]">
+        通道已关闭（留空）· 点击空白处或右侧开关启用
       </div>
     </div>
 
-    <div class="mt-1 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-slate-500 dark:text-slate-400">
-      <span>操作：拖拽圆点调温/{{ unit === 'rpm' ? '转速' : 'PWM' }} · 点击空白处加点 · 双击节点删除</span>
-      <span>低于首点返回 0 · 点间线性插值 · 高于末点保持</span>
+    <div class="mt-1.5 px-1 text-[11px] text-[var(--qb-text-3)]">
+      拖拽节点调速 · 点击空白加点 · 双击删除
     </div>
   </div>
 </template>

@@ -172,28 +172,52 @@ const hostBackupBadge = computed(() => {
   const hb = hostBackup.value
   switch (hb.status) {
     case 'synced':
-      return {
-        text: '✓ 宿主机已同步备份',
-        cls: 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-      }
+      return { text: '✓ 宿主机已同步备份', cls: 'qb-tag-ok' }
     case 'skipped_identical':
-      return {
-        text: '✓ 宿主机备份已一致',
-        cls: 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-      }
+      return { text: '✓ 宿主机备份已一致', cls: 'qb-tag-ok' }
     case 'warn_dir_missing':
     case 'warn_sync_failed':
-      return {
-        text: '▲ 宿主机备份告警',
-        cls: 'border-amber-500/45 bg-amber-500/10 text-amber-700 dark:text-amber-300',
-      }
+      return { text: '▲ 宿主机备份告警', cls: 'qb-tag-warn' }
     default:
-      return {
-        text: '宿主机热加载后自动备份',
-        cls: 'border-slate-300 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300',
-      }
+      return { text: '宿主机自动备份', cls: '' }
   }
 })
+
+const testDrawerOpen = ref(false)
+const showCalibration = ref(false)
+
+const CAL_W = 520
+const CAL_H = 135
+const CAL_PAD = { left: 42, right: 16, top: 14, bottom: 24 }
+const CAL_PW = CAL_W - CAL_PAD.left - CAL_PAD.right
+const CAL_PH = CAL_H - CAL_PAD.top - CAL_PAD.bottom
+
+function calX(pwm: number): number {
+  return CAL_PAD.left + ((pwm - 30) / 230) * CAL_PW
+}
+
+function calY(rpm: number): number {
+  return CAL_PAD.top + CAL_PH - ((rpm - 600) / 2000) * CAL_PH
+}
+
+const rawCalPoints = computed(() =>
+  calibration.value.raw_measured.length ? calibration.value.raw_measured : calPoints.value,
+)
+
+const rawCalPolyline = computed(() =>
+  rawCalPoints.value.map((d) => `${calX(d.pwm).toFixed(1)},${calY(d.rpm).toFixed(1)}`).join(' '),
+)
+
+const ctlCalPolyline = computed(() =>
+  calPoints.value.map((d) => `${calX(d.pwm).toFixed(1)},${calY(d.rpm).toFixed(1)}`).join(' '),
+)
+
+function voteBarPct(key: CurveChannelKey): number {
+  const pwm = evalSummary.value?.perChannel[key] ?? 0
+  if (pwm <= 0) return 0
+  const rpm = pwmToRpm(pwm, calPoints.value)
+  return Math.max(4, Math.min(100, ((rpm - 700) / 1800) * 100))
+}
 
 let reloadTimer: number | null = null
 let fallbackPollTimer: number | null = null
@@ -507,6 +531,7 @@ function removePointAt(idx: number) {
 
 async function runSpeedTest(opts: { rpm?: number; pwm?: number; label: string }) {
   if (isReadOnly.value || testBusy.value) return
+  testDrawerOpen.value = true
   testBusy.value = true
   testError.value = null
   try {
@@ -742,108 +767,102 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
+  <div class="flex flex-col gap-3.5">
     <AlertBanners show-read-only />
 
     <div
       v-if="loading"
-      class="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900/75"
+      class="qb-panel p-8 text-center text-xs text-[var(--qb-text-3)]"
     >
       正在加载 <code>fan.conf</code> 配置...
     </div>
 
-    <div
-      v-else-if="loadError"
-      class="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-700 dark:text-rose-300"
-    >
-      <p class="font-medium">{{ loadError }}</p>
-      <button
-        type="button"
-        class="mt-2 rounded-lg border border-rose-500/40 px-3 py-1 text-xs font-medium hover:bg-rose-500/15"
-        @click="loadConfig"
-      >
+    <div v-else-if="loadError" role="alert" class="qb-notice qb-notice-rose">
+      <span>▲ {{ loadError }}</span>
+      <button type="button" class="qb-btn qb-btn-xs" @click="loadConfig">
         重试加载
       </button>
     </div>
 
     <template v-else-if="draft && rpmDraft && effectiveDraft">
-      <!-- Sticky Mode, Unit & Save Action Bar -->
-      <section class="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white/95 p-3.5 shadow-xs backdrop-blur-xs dark:border-slate-800 dark:bg-slate-900/95">
+      <!-- Sticky Minimalist Toolbar -->
+      <section
+        class="sticky top-12 z-12 flex flex-wrap items-center justify-between gap-2.5 rounded-[var(--qb-radius-md)] border border-[var(--qb-border)] bg-[var(--qb-bg-surface)] px-3.5 py-2.5"
+      >
         <div class="flex flex-wrap items-center gap-3">
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">运行模式</span>
-            <div class="inline-flex overflow-hidden rounded-lg border border-slate-200 text-xs dark:border-slate-700">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-[11.5px] text-[var(--qb-text-3)]">模式</span>
+            <div class="qb-seg" role="group" aria-label="运行模式">
               <button
                 type="button"
                 :disabled="isReadOnly"
-                class="px-2.5 py-1.5 font-medium transition disabled:cursor-not-allowed"
-                :class="draft.mode === 'auto' ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'"
+                :class="{ 'is-active': draft.mode === 'auto' }"
                 @click="setMode('auto')"
               >
-                自动曲线 (auto)
+                自动曲线<span class="hidden sm:inline"> auto</span>
               </button>
               <button
                 type="button"
                 :disabled="isReadOnly"
-                class="border-l border-slate-200 px-2.5 py-1.5 font-medium transition disabled:cursor-not-allowed dark:border-slate-700"
-                :class="draft.mode === 'fixed' ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'"
+                :class="{ 'is-active': draft.mode === 'fixed' }"
                 @click="setMode('fixed')"
               >
-                固定转速 (fixed)
+                固定转速<span class="hidden sm:inline"> fixed</span>
               </button>
               <button
                 type="button"
                 :disabled="isReadOnly"
-                class="border-l border-slate-200 px-2.5 py-1.5 font-medium transition disabled:cursor-not-allowed dark:border-slate-700"
-                :class="draft.mode === 'ec' ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'"
+                :class="{ 'is-active': draft.mode === 'ec' }"
                 @click="setMode('ec')"
               >
-                EC 原厂 (ec)
+                EC 原厂<span class="hidden sm:inline"> ec</span>
               </button>
             </div>
           </div>
 
           <div class="flex items-center gap-1.5">
-            <span class="text-xs text-slate-500 dark:text-slate-400">调速单位</span>
-            <div class="inline-flex overflow-hidden rounded-lg border border-slate-200 text-xs dark:border-slate-700">
+            <span class="text-[11.5px] text-[var(--qb-text-3)]">单位</span>
+            <div class="qb-seg" role="group" aria-label="调速单位">
               <button
                 type="button"
-                class="px-2.5 py-1 font-medium transition"
-                :class="unit === 'rpm' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'"
+                :class="{ 'is-active': unit === 'rpm' }"
                 @click="switchUnit('rpm')"
               >
-                转速 RPM
+                RPM
               </button>
               <button
                 type="button"
-                class="border-l border-slate-200 px-2.5 py-1 font-medium transition dark:border-slate-700"
-                :class="unit === 'pwm' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'"
+                :class="{ 'is-active': unit === 'pwm' }"
                 @click="switchUnit('pwm')"
               >
-                占空比 PWM
+                PWM
               </button>
             </div>
           </div>
+
+          <button
+            type="button"
+            class="qb-btn qb-btn-sm"
+            :class="testDrawerOpen || activeFanTest.active ? 'qb-btn-purple' : ''"
+            @click="testDrawerOpen = !testDrawerOpen"
+          >
+            {{ activeFanTest.active ? `● 试速中 ${activeFanTest.target_rpm} RPM` : '▶ 听噪试速' }}
+          </button>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
           <span
-            class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
+            class="qb-tag"
             :class="hostBackupBadge.cls"
             :title="hostBackup.line || hostBackup.message"
           >
             {{ hostBackupBadge.text }}
           </span>
-          <span
-            v-if="isDirty"
-            class="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300"
-          >
-            ● 有未保存更改
-          </span>
+          <span v-if="isDirty" class="qb-tag qb-tag-warn">● 未保存</span>
           <button
             type="button"
             :disabled="!isDirty || saving"
-            class="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-45 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            class="qb-btn qb-btn-sm"
             @click="resetDraft"
           >
             还原
@@ -851,7 +870,7 @@ onUnmounted(() => {
           <button
             type="button"
             :disabled="isReadOnly || !isDirty || hasValidationErrors || saving"
-            class="rounded-lg bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-45"
+            class="qb-btn qb-btn-sm qb-btn-primary"
             @click="handleSave(false)"
           >
             {{ saving ? '写入中...' : reload.status === 'waiting' ? '热加载中...' : '保存并应用' }}
@@ -859,106 +878,80 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <!-- Temporary Acoustic Speed Test Panel -->
-      <section class="rounded-xl border border-purple-500/35 bg-white p-3.5 shadow-xs dark:border-purple-500/30 dark:bg-slate-900/75">
-        <!-- Active test status banner (3 telemetry-aware phases: waiting_host -> ramping -> running) -->
+      <!-- Contextual Collapsible Acoustic Speed Test Drawer -->
+      <section
+        v-if="testDrawerOpen || activeFanTest.active"
+        class="flex flex-col gap-2.5 rounded-[var(--qb-radius-md)] border border-[var(--qb-purple-border)] bg-[var(--qb-bg-surface)] px-4 py-3"
+      >
+        <!-- Active 3-Phase Telemetry-Aware Test Banner -->
         <div
           v-if="activeFanTest.active"
-          class="mb-3 overflow-hidden rounded-lg border text-xs"
-          :class="
-            activeFanTest.phase === 'running'
-              ? 'border-purple-500/50 bg-purple-500/12 text-purple-900 dark:text-purple-200'
-              : 'border-sky-500/50 bg-sky-500/10 text-sky-900 dark:text-sky-200'
-          "
+          class="overflow-hidden rounded-[var(--qb-radius-sm)] border border-[var(--qb-purple-border)] bg-[var(--qb-purple-soft)]"
         >
-          <div class="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2.5 px-3 py-2.5 text-xs">
             <div class="flex flex-col gap-1">
-              <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 tabular-nums">
-                <template v-if="activeFanTest.phase === 'waiting_host'">
-                  <span class="inline-flex items-center gap-1.5 font-semibold text-sky-700 dark:text-sky-300">
-                    <span class="inline-block h-2 w-2 animate-ping rounded-full bg-sky-500"></span>
-                    等待宿主机切速中（已等待 {{ testWaitElapsedSec.toFixed(1) }}s · 预计 ≤ {{ activeFanTest.expected_apply_sec ?? 5 }}s）
-                  </span>
-                </template>
-                <template v-else-if="activeFanTest.phase === 'ramping'">
-                  <span class="inline-flex items-center gap-1.5 font-semibold text-cyan-700 dark:text-cyan-300">
-                    <span class="inline-block h-2 w-2 animate-pulse rounded-full bg-cyan-500"></span>
-                    宿主机已下发 PWM {{ activeFanTest.target_pwm }}，风扇调速稳定中...
-                  </span>
-                </template>
-                <template v-else>
-                  <span class="inline-flex items-center gap-1.5 font-semibold text-purple-700 dark:text-purple-300">
-                    <span class="inline-block h-2 w-2 rounded-full bg-purple-500"></span>
-                    {{ activeFanTest.apply_timed_out ? '已进入倒计时（暂未检测到转速明显变化）' : '已到达目标转速，请试听噪声' }}
-                  </span>
-                </template>
-
-                <span v-if="activeFanTest.label" class="rounded bg-slate-900/10 px-1.5 py-0.5 text-[11px] dark:bg-white/10">
+              <div class="flex flex-wrap items-center gap-2 tabular-nums">
+                <span
+                  class="qb-dot qb-dot-purple"
+                  :class="activeFanTest.phase !== 'running' ? 'animate-pulse' : ''"
+                  aria-hidden="true"
+                ></span>
+                <strong style="color: var(--qb-purple)">
+                  <template v-if="activeFanTest.phase === 'waiting_host'">
+                    等待宿主机切速（已等 {{ testWaitElapsedSec.toFixed(1) }}s · 预计 ≤ {{ activeFanTest.expected_apply_sec ?? 5 }}s）
+                  </template>
+                  <template v-else-if="activeFanTest.phase === 'ramping'">
+                    宿主机已下发 PWM {{ activeFanTest.target_pwm }}，转速稳定中...
+                  </template>
+                  <template v-else>
+                    {{ activeFanTest.apply_timed_out ? '已进入倒计时' : '已到达目标转速，请试听噪声' }} · 剩余 {{ testRemainingSec }}s 自动恢复
+                  </template>
+                </strong>
+                <span v-if="activeFanTest.label" class="qb-badge-xs">
                   {{ activeFanTest.label }}
                 </span>
               </div>
-
-              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] tabular-nums">
-                <span>
-                  目标 <strong>{{ activeFanTest.target_rpm }} RPM</strong>
-                  <span class="opacity-80">（PWM {{ activeFanTest.target_pwm }} · {{ pwmToPercent(activeFanTest.target_pwm ?? 0) }}%）</span>
-                </span>
-                <span>
-                  当前实测 <strong>{{ latest?.fan.rpm ?? '--' }} RPM</strong>
-                  <span class="opacity-80">（PWM {{ latest?.fan.pwm ?? '--' }}）</span>
-                </span>
-                <span v-if="activeFanTest.phase === 'running'" class="font-semibold text-amber-700 dark:text-amber-300">
-                  剩余 {{ testRemainingSec }}s 自动恢复原配置
-                </span>
-                <span v-else class="opacity-80">
-                  到达目标转速后开始 {{ activeFanTest.duration_sec ?? testDurationSec }}s 完整听噪倒计时
-                </span>
+              <div class="qb-mono tabular-nums flex flex-wrap gap-x-3 gap-y-0.5 text-[11.5px] text-[var(--qb-text-2)]">
+                <span>目标 {{ activeFanTest.target_rpm }} RPM (PWM {{ activeFanTest.target_pwm }} · {{ pwmToPercent(activeFanTest.target_pwm ?? 0) }}%)</span>
+                <span>实测 {{ latest?.fan.rpm ?? '--' }} RPM (PWM {{ latest?.fan.pwm ?? '--' }})</span>
               </div>
             </div>
 
             <button
               type="button"
               :disabled="testBusy"
-              class="shrink-0 cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition disabled:opacity-50"
-              :class="activeFanTest.phase === 'running' ? 'bg-purple-600 hover:bg-purple-500' : 'bg-sky-600 hover:bg-sky-500'"
+              class="qb-btn qb-btn-sm qb-btn-purple shrink-0"
               @click="handleStopTest"
             >
               {{ activeFanTest.phase === 'running' ? '■ 立即停止并恢复' : '■ 取消试速' }}
             </button>
           </div>
 
-          <!-- Progress bar: pulsing bar while waiting/ramping, smooth countdown bar once running -->
-          <div class="h-1 w-full bg-slate-900/10 dark:bg-white/10">
+          <div class="qb-bar-track rounded-none">
             <div
               v-if="activeFanTest.phase === 'running'"
-              class="h-full bg-purple-500 transition-all duration-500"
+              class="qb-bar-fill"
+              style="background: var(--qb-purple)"
               :style="{ width: `${testCountdownPct}%` }"
             ></div>
             <div
               v-else
-              class="h-full w-1/3 animate-pulse bg-sky-500"
+              class="qb-bar-fill w-1/3 animate-pulse"
+              style="background: var(--qb-accent)"
             ></div>
           </div>
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              临时试速 / 听噪测试
-            </h2>
-            <p class="text-[11px] text-slate-500 dark:text-slate-400">
-              临时通过 <code>fan.conf</code> 切至目标转速试听噪声（到期或点停止自动无损恢复原配置；也可直接点击下方曲线节点行的「试速」）。
-            </p>
-          </div>
+          <span class="text-xs font-semibold text-[var(--qb-text-1)]">临时听噪试速</span>
           <div class="flex items-center gap-1.5 text-xs">
-            <span class="text-slate-400">时长</span>
-            <div class="inline-flex overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
+            <span class="text-[11px] text-[var(--qb-text-3)]">时长</span>
+            <div class="qb-seg" role="group" aria-label="试速时长">
               <button
                 v-for="sec in ([20, 30, 60] as const)"
                 :key="sec"
                 type="button"
-                class="border-l border-slate-200 px-2 py-1 first:border-l-0 dark:border-slate-700"
-                :class="testDurationSec === sec ? 'bg-purple-500/15 font-semibold text-purple-600 dark:text-purple-300' : 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'"
+                :class="{ 'is-active': testDurationSec === sec }"
                 @click="testDurationSec = sec"
               >
                 {{ sec }}s
@@ -967,53 +960,57 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <div class="mt-3 flex flex-wrap items-center gap-2.5">
+        <div class="flex flex-wrap items-center gap-2.5">
           <template v-if="unit === 'rpm'">
-            <span class="text-xs tabular-nums text-slate-400">{{ MIN_TARGET_RPM }}</span>
+            <span class="qb-mono tabular-nums text-[11px] text-[var(--qb-text-3)]">{{ MIN_TARGET_RPM }}</span>
             <input
               v-model.number="customTestRpm"
               type="range"
               :min="MIN_TARGET_RPM"
               :max="MAX_TARGET_RPM"
               step="10"
+              aria-label="试速目标转速"
               :disabled="isReadOnly"
-              class="h-2 min-w-[140px] flex-1 cursor-pointer accent-purple-500 disabled:cursor-not-allowed"
+              class="qb-range-purple h-1.5 min-w-[140px] flex-1"
             />
-            <span class="text-xs tabular-nums text-slate-400">{{ MAX_TARGET_RPM }}</span>
+            <span class="qb-mono tabular-nums text-[11px] text-[var(--qb-text-3)]">{{ MAX_TARGET_RPM }}</span>
             <input
               v-model.number="customTestRpm"
               type="number"
               :min="MIN_TARGET_RPM"
               :max="MAX_TARGET_RPM"
               step="10"
+              aria-label="试速目标转速数值"
               :disabled="isReadOnly"
-              class="w-20 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-right text-xs font-semibold tabular-nums dark:border-slate-700 dark:bg-slate-950"
+              class="qb-num-input w-[72px]"
             />
-            <span class="text-xs tabular-nums text-slate-500 dark:text-slate-400">
+            <span class="qb-mono tabular-nums text-[11.5px] text-[var(--qb-text-2)]">
               RPM ≈ PWM {{ rpmToPwm(customTestRpm, calPoints) }} ({{ pwmToPercent(rpmToPwm(customTestRpm, calPoints)) }}%)
             </span>
           </template>
           <template v-else>
-            <span class="text-xs tabular-nums text-slate-400">{{ MIN_SAFE_PWM }}</span>
+            <span class="qb-mono tabular-nums text-[11px] text-[var(--qb-text-3)]">{{ MIN_SAFE_PWM }}</span>
             <input
               v-model.number="customTestPwm"
               type="range"
               :min="MIN_SAFE_PWM"
               :max="MAX_SAFE_PWM"
               step="1"
+              aria-label="试速目标 PWM"
               :disabled="isReadOnly"
-              class="h-2 min-w-[140px] flex-1 cursor-pointer accent-purple-500 disabled:cursor-not-allowed"
+              class="qb-range-purple h-1.5 min-w-[140px] flex-1"
             />
-            <span class="text-xs tabular-nums text-slate-400">{{ MAX_SAFE_PWM }}</span>
+            <span class="qb-mono tabular-nums text-[11px] text-[var(--qb-text-3)]">{{ MAX_SAFE_PWM }}</span>
             <input
               v-model.number="customTestPwm"
               type="number"
               :min="MIN_SAFE_PWM"
               :max="MAX_SAFE_PWM"
+              aria-label="试速目标 PWM 数值"
               :disabled="isReadOnly"
-              class="w-20 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-right text-xs font-semibold tabular-nums dark:border-slate-700 dark:bg-slate-950"
+              class="qb-num-input"
             />
-            <span class="text-xs tabular-nums text-slate-500 dark:text-slate-400">
+            <span class="qb-mono tabular-nums text-[11.5px] text-[var(--qb-text-2)]">
               PWM ≈ {{ pwmToRpm(customTestPwm, calPoints) }} RPM
             </span>
           </template>
@@ -1021,205 +1018,132 @@ onUnmounted(() => {
           <button
             type="button"
             :disabled="isReadOnly || testBusy"
-            class="rounded-lg border border-purple-500/45 bg-purple-500/15 px-3 py-1.5 text-xs font-semibold text-purple-700 transition hover:bg-purple-500/25 disabled:cursor-not-allowed disabled:opacity-45 dark:text-purple-300"
+            class="qb-btn qb-btn-sm qb-btn-purple"
             @click="runCustomTest"
           >
-            {{ testBusy ? '切换中...' : '▶ 临时试速' }}
+            {{ testBusy ? '切换中...' : '▶ 启动试速' }}
           </button>
         </div>
 
-        <!-- Quick RPM Presets & Empirical Calibration Disclosure -->
-        <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-1.5 text-[11px] tabular-nums">
-            <span class="text-slate-400">快捷听噪：</span>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span class="text-[var(--qb-text-3)]">快捷档位：</span>
             <button
               v-for="rpm in quickRpmPresets"
               :key="rpm"
               type="button"
               :disabled="isReadOnly || testBusy"
-              class="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-medium transition disabled:cursor-not-allowed disabled:opacity-45"
-              :class="
-                activeFanTest.active && activeFanTest.target_rpm === rpm
-                  ? 'border-purple-500 bg-purple-500/20 font-semibold text-purple-700 dark:text-purple-300'
-                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-purple-400 hover:bg-purple-500/10 hover:text-purple-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:border-purple-500 dark:hover:text-purple-300'
-              "
+              class="qb-btn qb-btn-xs qb-mono tabular-nums"
+              :class="activeFanTest.active && activeFanTest.target_rpm === rpm ? 'qb-btn-purple' : ''"
               @click="runPresetRpmTest(rpm)"
             >
-              <span aria-hidden="true" class="text-[9px] opacity-75">▶</span>
-              {{ rpm }} RPM
+              {{ rpm }}
             </button>
           </div>
 
-          <details class="text-[11px] text-slate-500 dark:text-slate-400">
-            <summary class="cursor-pointer select-none hover:text-slate-700 dark:hover:text-slate-200">
-              TS-466C 实测换算表 (900~2500 RPM)
-            </summary>
-            <div class="mt-2 overflow-x-auto rounded-lg border border-slate-200 p-2 dark:border-slate-800">
-              <div class="flex flex-wrap gap-2 tabular-nums">
-                <span
-                  v-for="pt in (calibration.raw_measured.length ? calibration.raw_measured : calPoints)"
-                  :key="pt.pwm"
-                  class="rounded bg-slate-100 px-2 py-0.5 dark:bg-slate-800"
-                >
-                  PWM {{ pt.pwm }} ({{ Math.floor((pt.pwm / 255) * 100) }}%) → <strong>{{ pt.rpm }}</strong> RPM
-                </span>
-              </div>
-              <p class="mt-1.5 text-[10.5px] text-slate-400">
-                转速模式使用 PWM 76..255 单调段自动映射至 900..2500 RPM，避开 PWM 40..75 非单调回弹区。
-              </p>
-            </div>
-          </details>
+          <button
+            type="button"
+            class="qb-btn qb-btn-xs"
+            @click="showCalibration = !showCalibration"
+          >
+            {{ showCalibration ? '收起校准图' : '查看 TS-466C 实测换算曲线' }}
+          </button>
         </div>
 
-        <p v-if="testError" class="mt-2 text-xs text-rose-500">▲ {{ testError }}</p>
+        <p v-if="testError" role="alert" class="text-xs" style="color: var(--qb-rose)">
+          ▲ {{ testError }}
+        </p>
       </section>
 
       <!-- Save Error / Conflict / External Update Notices -->
-      <div
-        v-if="saveError"
-        role="alert"
-        class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-500/45 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300"
-      >
+      <div v-if="saveError" role="alert" class="qb-notice qb-notice-rose">
         <span>▲ {{ saveError }}</span>
         <div v-if="conflictNotice" class="flex items-center gap-2">
-          <button
-            type="button"
-            class="rounded-md border border-rose-500/40 px-2.5 py-1 font-medium hover:bg-rose-500/15"
-            @click="loadConfig"
-          >
+          <button type="button" class="qb-btn qb-btn-xs" @click="loadConfig">
             刷新最新配置
           </button>
-          <button
-            type="button"
-            class="rounded-md bg-rose-600 px-2.5 py-1 font-medium text-white hover:bg-rose-500"
-            @click="handleSave(true)"
-          >
+          <button type="button" class="qb-btn qb-btn-xs qb-btn-rose-solid" @click="handleSave(true)">
             强制覆盖保存
           </button>
         </div>
       </div>
 
-      <div
-        v-if="externalUpdateNotice"
-        class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-800 dark:text-amber-300"
-      >
-        <span>ℹ 检测到其他窗口或宿主机更新了 <code>fan.conf</code>，当前编辑器保留你的未保存草稿。</span>
-        <button
-          type="button"
-          class="rounded-md border border-amber-500/40 px-2.5 py-1 font-medium hover:bg-amber-500/15"
-          @click="loadConfig"
-        >
+      <div v-if="externalUpdateNotice" role="status" class="qb-notice qb-notice-amber">
+        <span>ℹ 检测到宿主机或其他窗口更新了 <code>fan.conf</code>，当前编辑器保留你的未保存草稿。</span>
+        <button type="button" class="qb-btn qb-btn-xs" @click="loadConfig">
           载入最新配置
         </button>
       </div>
 
-      <!-- 3-Step Save & Host Hot-Reload Progress Feedback Bar -->
-      <div
+      <!-- 3-Step Save & Host Hot-Reload Receipt -->
+      <section
         v-if="reload.status !== 'idle'"
-        class="overflow-hidden rounded-xl border text-xs"
-        :class="
-          reload.status === 'confirmed'
-            ? 'border-emerald-500/45 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200'
-            : reload.status === 'timeout'
-              ? 'border-amber-500/45 bg-amber-500/10 text-amber-900 dark:text-amber-200'
-              : 'border-sky-500/45 bg-sky-500/10 text-sky-900 dark:text-sky-200'
-        "
+        class="qb-panel"
+        :style="{
+          borderColor:
+            reload.status === 'confirmed'
+              ? 'var(--qb-emerald-border)'
+              : reload.status === 'timeout'
+                ? 'var(--qb-amber-border)'
+                : 'var(--qb-accent-border)',
+        }"
       >
-        <div class="space-y-2 px-3.5 py-3">
-          <div class="flex flex-wrap items-start justify-between gap-2">
-            <div class="space-y-1">
-              <div class="flex flex-wrap items-center gap-2 font-semibold">
+        <div class="flex flex-col gap-2 px-3.5 py-2.5 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="qb-mono tabular-nums flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px]">
+              <span style="color: var(--qb-emerald)">✓ 1. 已原地覆写 fan.conf</span>
+              <span class="text-[var(--qb-text-3)]">→</span>
+              <span
+                :style="{
+                  color:
+                    reload.status === 'confirmed'
+                      ? 'var(--qb-emerald)'
+                      : reload.status === 'timeout'
+                        ? 'var(--qb-amber)'
+                        : 'var(--qb-accent)',
+                }"
+              >
                 <template v-if="reload.status === 'waiting'">
-                  <span class="inline-block h-2 w-2 animate-ping rounded-full bg-sky-500"></span>
-                  <span>配置已写入，正在等待宿主机按轮询周期热加载...</span>
+                  ◌ 2. 等待宿主机轮询重载（{{ reload.elapsedSec.toFixed(1) }}s / {{ reload.expectedSec }}s）
                 </template>
                 <template v-else-if="reload.status === 'confirmed'">
-                  <span>✓ 宿主机已热加载生效（耗时 {{ reload.elapsedSec.toFixed(1) }}s）</span>
+                  ✓ 2. 宿主机热加载完成 ({{ reload.elapsedSec.toFixed(1) }}s)
                 </template>
                 <template v-else>
-                  <span>▲ 配置已写入 fan.conf，但暂未收到重载确认</span>
+                  ▲ 2. 等待超时（&gt; {{ reload.expectedSec + 5 }}s）
                 </template>
-              </div>
-
-              <!-- 3-step visual progress badges -->
-              <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] tabular-nums">
-                <span class="font-medium text-emerald-700 dark:text-emerald-300">
-                  ✓ 1. 已原地覆写 fan.conf
-                </span>
-                <span class="opacity-40">→</span>
-                <span
-                  :class="
-                    reload.status === 'confirmed'
-                      ? 'font-medium text-emerald-700 dark:text-emerald-300'
-                      : reload.status === 'waiting'
-                        ? 'font-semibold text-sky-700 dark:text-sky-300'
-                        : 'text-amber-700 dark:text-amber-300'
-                  "
-                >
-                  <template v-if="reload.status === 'waiting'">
-                    ◌ 2. 等待宿主机轮询（周期 {{ reload.expectedSec }}s · 已等 {{ reload.elapsedSec.toFixed(1) }}s）
-                  </template>
-                  <template v-else-if="reload.status === 'confirmed'">
-                    ✓ 2. 宿主机已完成热加载
-                  </template>
-                  <template v-else>
-                    ▲ 2. 等待超时（&gt; {{ reload.expectedSec + 5 }}s）
-                  </template>
-                </span>
-                <span class="opacity-40">→</span>
-                <span
-                  :class="
-                    reload.status === 'confirmed'
-                      ? 'font-medium text-emerald-700 dark:text-emerald-300'
-                      : 'opacity-70'
-                  "
-                >
-                  <template v-if="reload.status === 'confirmed'">
-                    ✓ 3. {{ reload.confirmDetail }}
-                  </template>
-                  <template v-else-if="reload.status === 'waiting'">
-                    ○ 3. 日志 / 硬件遥测双重核验
-                  </template>
-                  <template v-else>
-                    请检查宿主机 fan_ctrl.sh 与日志挂载
-                  </template>
-                </span>
-              </div>
-
-              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] tabular-nums opacity-90">
-                <span>
-                  当前硬件实测：<strong>{{ latest?.fan.rpm ?? '--' }} RPM</strong> · PWM {{ latest?.fan.pwm ?? '--' }} ·
-                  <code>pwm1_enable={{ latest?.fan.pwm_enable ?? '--' }}</code>
-                </span>
-                <span
-                  v-if="reload.hostBackup"
-                  :class="
-                    reload.hostBackup.ok
-                      ? 'font-medium text-emerald-700 dark:text-emerald-300'
-                      : 'font-medium text-amber-700 dark:text-amber-300'
-                  "
-                >
-                  {{ reload.hostBackup.ok ? '✓' : '▲' }} {{ reload.hostBackup.message }}
-                </span>
-                <span v-else class="opacity-80">
-                  ℹ 备份同步由宿主机热加载后自动写入 <code>/volume1/Backup/qnap8528/fan.conf</code>
-                </span>
-              </div>
+              </span>
+              <span class="text-[var(--qb-text-3)]">→</span>
+              <span
+                :style="{
+                  color: reload.status === 'confirmed' ? 'var(--qb-emerald)' : 'var(--qb-text-3)',
+                }"
+              >
+                <template v-if="reload.status === 'confirmed'">
+                  ✓ 3. {{ reload.confirmDetail }}
+                </template>
+                <template v-else-if="reload.status === 'waiting'">
+                  ○ 3. 日志 / 硬件遥测核验
+                </template>
+                <template v-else>
+                  请检查宿主机 fan_ctrl.sh 与日志挂载
+                </template>
+              </span>
             </div>
 
-            <div class="flex shrink-0 items-center gap-2.5">
+            <div class="flex shrink-0 items-center gap-1.5">
               <button
                 v-if="reload.lines.length > 0"
                 type="button"
-                class="cursor-pointer font-medium underline"
+                class="qb-btn qb-btn-xs"
                 @click="reload.expanded = !reload.expanded"
               >
-                {{ reload.expanded ? '收起本次日志' : `展开本次日志 (${reload.lines.length})` }}
+                {{ reload.expanded ? '收起日志' : `查看本次日志 (${reload.lines.length})` }}
               </button>
-              <RouterLink to="/logs" class="font-medium underline">完整日志 →</RouterLink>
+              <RouterLink to="/logs" class="qb-btn qb-btn-xs">完整日志 →</RouterLink>
               <button
                 type="button"
-                class="cursor-pointer rounded px-1.5 py-0.5 opacity-60 transition hover:bg-slate-900/10 hover:opacity-100 dark:hover:bg-white/10"
+                class="qb-btn qb-btn-xs"
                 title="收起提示"
                 @click="dismissReloadBanner"
               >
@@ -1228,460 +1152,524 @@ onUnmounted(() => {
             </div>
           </div>
 
+          <div
+            v-if="reload.hostBackup"
+            class="text-[11px]"
+            :style="{ color: reload.hostBackup.ok ? 'var(--qb-emerald)' : 'var(--qb-amber)' }"
+          >
+            {{ reload.hostBackup.ok ? '✓' : '▲' }} {{ reload.hostBackup.message }}
+          </div>
+
           <pre
             v-if="reload.expanded && reload.lines.length > 0"
-            class="overflow-x-auto rounded-md bg-slate-950/90 p-2.5 font-mono text-[11px] leading-relaxed text-slate-200"
+            class="qb-mono overflow-x-auto rounded-[var(--qb-radius-sm)] bg-[var(--qb-terminal-bg)] p-2.5 text-[11px] leading-relaxed text-[#d4d4d8]"
           >{{ reload.lines.join('\n') }}</pre>
         </div>
 
-        <div class="h-1 w-full bg-slate-900/10 dark:bg-white/10">
+        <div class="qb-bar-track rounded-none">
           <div
-            class="h-full transition-all duration-300"
-            :class="
-              reload.status === 'confirmed'
-                ? 'bg-emerald-500'
-                : reload.status === 'timeout'
-                  ? 'bg-amber-500'
-                  : 'bg-sky-500'
-            "
-            :style="{ width: `${reload.status === 'timeout' ? 100 : reloadProgressPct}%` }"
+            class="qb-bar-fill"
+            :style="{
+              width: `${reload.status === 'timeout' ? 100 : reloadProgressPct}%`,
+              background:
+                reload.status === 'confirmed'
+                  ? 'var(--qb-emerald)'
+                  : reload.status === 'timeout'
+                    ? 'var(--qb-amber)'
+                    : 'var(--qb-accent)',
+            }"
           ></div>
         </div>
-      </div>
+      </section>
 
-      <!-- Fixed Mode Dedicated Slider Card -->
+      <!-- Fixed Mode Contextual Panel -->
       <section
         v-if="draft.mode === 'fixed'"
-        class="rounded-xl border border-sky-500/35 bg-white p-4 shadow-xs dark:border-sky-500/30 dark:bg-slate-900/75"
+        class="qb-panel"
+        style="border-color: var(--qb-accent-border)"
       >
-        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              {{ unit === 'rpm' ? '固定转速设置（后台自动换算 PWM）' : '固定占空比设置（FIXED_PWM）' }}
-            </h2>
-            <p class="text-xs text-slate-500 dark:text-slate-400">
-              <template v-if="unit === 'rpm'">
-                仅 <code>MODE=fixed</code> 生效；可选范围 900~2500 RPM，保存时由后台按实测曲线换算为 <code>FIXED_PWM</code>。
-              </template>
-              <template v-else>
-                仅 <code>MODE=fixed</code> 生效；强制下限 40 防风扇停转，严禁设为 0。
-              </template>
-            </p>
+        <div class="qb-panel-body flex flex-col gap-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="qb-panel-title">固定转速设定（MODE=fixed）</h2>
+              <div class="text-[11.5px] text-[var(--qb-text-3)]">
+                当前模式下下方 6 路测温曲线不生效，风扇恒定保持目标值
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="qb-tag qb-tag-accent qb-mono tabular-nums">
+                <template v-if="unit === 'rpm'">
+                  {{ rpmDraft.fixed_rpm }} RPM · PWM {{ effectiveDraft.fixed_pwm }} ({{ pwmToPercent(effectiveDraft.fixed_pwm) }}%)
+                </template>
+                <template v-else>
+                  PWM {{ draft.fixed_pwm }} ({{ pwmToPercent(draft.fixed_pwm) }}%) ≈ {{ pwmToRpm(draft.fixed_pwm, calPoints) }} RPM
+                </template>
+              </span>
+              <button
+                type="button"
+                :disabled="isReadOnly || testBusy"
+                class="qb-btn qb-btn-xs qb-btn-purple"
+                @click="
+                  unit === 'rpm'
+                    ? runSpeedTest({ rpm: rpmDraft.fixed_rpm, label: `固定档 ${rpmDraft.fixed_rpm} RPM` })
+                    : runSpeedTest({ pwm: draft.fixed_pwm, label: `固定档 PWM ${draft.fixed_pwm}` })
+                "
+              >
+                ▶ 试速
+              </button>
+            </div>
           </div>
-          <div class="flex flex-wrap items-center gap-2 text-xs tabular-nums">
-            <span class="rounded-full border border-sky-500/40 bg-sky-500/10 px-2.5 py-0.5 font-semibold text-sky-700 dark:text-sky-300">
-              <template v-if="unit === 'rpm'">
-                目标 {{ rpmDraft.fixed_rpm }} RPM → PWM {{ effectiveDraft.fixed_pwm }} ({{ pwmToPercent(effectiveDraft.fixed_pwm) }}%)
-              </template>
-              <template v-else>
-                目标 PWM {{ draft.fixed_pwm }} ({{ pwmToPercent(draft.fixed_pwm) }}%) ≈ {{ pwmToRpm(draft.fixed_pwm, calPoints) }} RPM
-              </template>
-            </span>
-            <span class="text-slate-500 dark:text-slate-400">
-              当前实测 {{ latest?.fan.rpm ?? '--' }} RPM
-            </span>
-            <button
-              type="button"
-              :disabled="isReadOnly || testBusy"
-              class="rounded-md border border-purple-500/40 bg-purple-500/10 px-2 py-0.5 text-[11px] font-medium text-purple-700 hover:bg-purple-500/20 disabled:opacity-45 dark:text-purple-300"
-              @click="
-                unit === 'rpm'
-                  ? runSpeedTest({ rpm: rpmDraft.fixed_rpm, label: `固定档 ${rpmDraft.fixed_rpm} RPM` })
-                  : runSpeedTest({ pwm: draft.fixed_pwm, label: `固定档 PWM ${draft.fixed_pwm}` })
-              "
-            >
-              试速
-            </button>
-          </div>
-        </div>
 
-        <div v-if="unit === 'rpm'" class="flex flex-wrap items-center gap-3">
-          <span class="text-xs tabular-nums text-slate-400">{{ MIN_TARGET_RPM }}</span>
-          <input
-            v-model.number="rpmDraft.fixed_rpm"
-            type="range"
-            :min="MIN_TARGET_RPM"
-            :max="MAX_TARGET_RPM"
-            step="10"
-            :disabled="isReadOnly"
-            class="h-2 flex-1 cursor-pointer accent-sky-500 disabled:cursor-not-allowed"
-          />
-          <span class="text-xs tabular-nums text-slate-400">{{ MAX_TARGET_RPM }}</span>
-          <input
-            v-model.number="rpmDraft.fixed_rpm"
-            type="number"
-            :min="MIN_TARGET_RPM"
-            :max="MAX_TARGET_RPM"
-            step="10"
-            :disabled="isReadOnly"
-            class="w-24 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-right text-sm font-semibold tabular-nums dark:border-slate-700 dark:bg-slate-950"
-          />
-        </div>
-        <div v-else class="flex flex-wrap items-center gap-3">
-          <span class="text-xs tabular-nums text-slate-400">40</span>
-          <input
-            v-model.number="draft.fixed_pwm"
-            type="range"
-            :min="MIN_SAFE_PWM"
-            :max="MAX_SAFE_PWM"
-            step="1"
-            :disabled="isReadOnly"
-            class="h-2 flex-1 cursor-pointer accent-sky-500 disabled:cursor-not-allowed"
-          />
-          <span class="text-xs tabular-nums text-slate-400">255</span>
-          <input
-            v-model.number="draft.fixed_pwm"
-            type="number"
-            :min="MIN_SAFE_PWM"
-            :max="MAX_SAFE_PWM"
-            :disabled="isReadOnly"
-            class="w-20 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-right text-sm font-semibold tabular-nums dark:border-slate-700 dark:bg-slate-950"
-          />
-        </div>
-        <p v-if="validationErrors.fixed_rpm || validationErrors.fixed_pwm" class="mt-1.5 text-xs text-rose-500">
-          {{ validationErrors.fixed_rpm || validationErrors.fixed_pwm }}
-        </p>
-        <div class="mt-3 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
-          ℹ <strong>固定转速模式下，下方「6 路测温曲线」不会生效</strong>；风扇将恒定保持此处设定的转速，不会随温度升降。如需按温度曲线自动调速，请切换回「自动曲线 (auto)」。
+          <div v-if="unit === 'rpm'" class="flex flex-wrap items-center gap-2.5">
+            <span class="qb-mono tabular-nums text-[11px] text-[var(--qb-text-3)]">{{ MIN_TARGET_RPM }} RPM</span>
+            <input
+              v-model.number="rpmDraft.fixed_rpm"
+              type="range"
+              :min="MIN_TARGET_RPM"
+              :max="MAX_TARGET_RPM"
+              step="10"
+              aria-label="固定转速滑块"
+              :disabled="isReadOnly"
+              class="qb-range h-1.5 min-w-[140px] flex-1"
+            />
+            <span class="qb-mono tabular-nums text-[11px] text-[var(--qb-text-3)]">{{ MAX_TARGET_RPM }} RPM</span>
+            <input
+              v-model.number="rpmDraft.fixed_rpm"
+              type="number"
+              :min="MIN_TARGET_RPM"
+              :max="MAX_TARGET_RPM"
+              step="10"
+              aria-label="固定转速数值"
+              :disabled="isReadOnly"
+              class="qb-num-input w-[76px]"
+            />
+          </div>
+          <div v-else class="flex flex-wrap items-center gap-2.5">
+            <span class="qb-mono tabular-nums text-[11px] text-[var(--qb-text-3)]">{{ MIN_SAFE_PWM }} PWM</span>
+            <input
+              v-model.number="draft.fixed_pwm"
+              type="range"
+              :min="MIN_SAFE_PWM"
+              :max="MAX_SAFE_PWM"
+              step="1"
+              aria-label="固定 PWM 滑块"
+              :disabled="isReadOnly"
+              class="qb-range h-1.5 min-w-[140px] flex-1"
+            />
+            <span class="qb-mono tabular-nums text-[11px] text-[var(--qb-text-3)]">{{ MAX_SAFE_PWM }} PWM</span>
+            <input
+              v-model.number="draft.fixed_pwm"
+              type="number"
+              :min="MIN_SAFE_PWM"
+              :max="MAX_SAFE_PWM"
+              aria-label="固定 PWM 数值"
+              :disabled="isReadOnly"
+              class="qb-num-input"
+            />
+          </div>
+          <p v-if="validationErrors.fixed_rpm || validationErrors.fixed_pwm" class="text-xs" style="color: var(--qb-rose)">
+            ▲ {{ validationErrors.fixed_rpm || validationErrors.fixed_pwm }}
+          </p>
         </div>
       </section>
 
-      <!-- EC Auto Explanation Card -->
-      <section
-        v-if="draft.mode === 'ec'"
-        class="rounded-xl border border-amber-500/35 bg-amber-500/5 p-4 text-xs text-amber-900 dark:text-amber-200"
-      >
-        <strong>EC 原厂调速模式（MODE=ec）</strong>：保存后宿主机 <code>fan_ctrl.sh</code> 会向
-        <code>pwm1_enable</code> 写入 <code>2</code>，将风扇控制权交还给 TS-466C 主板 IT8528 EC 固件原厂逻辑。下方曲线配置仍可提前编辑保存，切换回 <code>auto</code> 时立即生效。
-      </section>
-
-      <!-- 6-Channel Curve Workbench -->
-      <section
-        class="rounded-xl border bg-white p-4 shadow-xs dark:bg-slate-900/75"
-        :class="draft.mode === 'auto' ? 'border-slate-200 dark:border-slate-800' : 'border-amber-500/30 dark:border-amber-500/25'"
-      >
-        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-2">
-            <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">6 路测温曲线工作台</h2>
-            <span
-              v-if="draft.mode !== 'auto'"
-              class="inline-flex items-center rounded-full border border-amber-500/45 bg-amber-500/12 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300"
-            >
-              当前模式下不生效（MODE={{ draft.mode }}）
-            </span>
-          </div>
-          <span class="text-xs text-slate-500 dark:text-slate-400">
-            <template v-if="unit === 'rpm'">
-              各启用通道独立插值取最大值，再经 [{{ rpmDraft.min_rpm }}, {{ rpmDraft.max_rpm }}] RPM 安全截断（保存时后台换算 PWM）
-            </template>
-            <template v-else>
-              各启用通道独立插值取最大值，再经 [{{ effectiveDraft.min_pwm }}, {{ effectiveDraft.max_pwm }}] PWM 安全截断
-            </template>
-          </span>
-        </div>
-
-        <div
-          v-if="draft.mode !== 'auto'"
-          class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/8 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
+      <!-- EC Mode Contextual Banner -->
+      <div v-if="draft.mode === 'ec'" class="qb-notice qb-notice-amber">
+        <span>
+          <strong>EC 原厂调速模式（MODE=ec）</strong>：保存后宿主机将写入 <code>pwm1_enable=2</code> 交还给主板 IT8528 EC 原厂逻辑。下方曲线仍可提前离线编辑保存。
+        </span>
+        <button
+          type="button"
+          :disabled="isReadOnly"
+          class="qb-btn qb-btn-xs"
+          @click="setMode('auto')"
         >
-          <span>
-            ℹ 当前选择的是 <strong>{{ draft.mode === 'fixed' ? '固定转速 (fixed)' : 'EC 原厂 (ec)' }}</strong>，下方 6 路测温曲线仅作离线编辑与保存，<strong>不参与当前实时调速</strong>。
-          </span>
-          <button
-            type="button"
-            :disabled="isReadOnly"
-            class="cursor-pointer rounded-md border border-amber-500/45 px-2.5 py-0.5 font-medium transition hover:bg-amber-500/15 disabled:cursor-not-allowed disabled:opacity-45"
-            @click="setMode('auto')"
-          >
-            切回自动曲线 (auto)
-          </button>
-        </div>
+          切回自动曲线
+        </button>
+      </div>
 
-        <!-- 6 Channel Selector Tabs -->
-        <div class="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+      <!-- Master-Detail 3-Column 6-Channel Curve Studio -->
+      <section class="fan-studio">
+        <!-- Left Master Rail: 6-Channel MAX() Voting List -->
+        <div class="ch-rail">
+          <div class="ch-rail-head">
+            <span>6 路通道投票</span>
+            <span class="qb-mono">MAX()</span>
+          </div>
+
           <button
             v-for="ch in CHANNEL_DEFS"
             :key="ch.key"
             type="button"
-            class="flex flex-col items-start gap-0.5 rounded-lg border px-2.5 py-2 text-left text-xs transition"
-            :class="
-              activeChannel === ch.key
-                ? 'border-sky-500 bg-sky-500/10 text-slate-900 dark:text-slate-100'
-                : effectiveDraft.curves[ch.key].length > 0
-                  ? 'border-slate-200 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700'
-                  : 'border-slate-200/80 opacity-70 hover:opacity-100 dark:border-slate-800/80'
-            "
+            class="ch-row"
+            :class="{ 'is-active': activeChannel === ch.key }"
             @click="activeChannel = ch.key"
           >
-            <div class="flex w-full items-center justify-between gap-1 font-semibold">
-              <span class="truncate">
+            <div class="flex items-center justify-between gap-1 text-xs font-semibold text-[var(--qb-text-1)]">
+              <span class="flex items-center gap-1.5 truncate">
                 <span
-                  :class="effectiveDraft.curves[ch.key].length > 0 ? 'text-emerald-500' : 'text-slate-400'"
+                  class="qb-dot"
+                  :class="effectiveDraft.curves[ch.key].length > 0 ? 'qb-dot-live' : 'qb-dot-muted'"
                   aria-hidden="true"
-                >
-                  {{ effectiveDraft.curves[ch.key].length > 0 ? '●' : '○' }}
-                </span>
-                {{ ch.shortLabel }}
+                ></span>
+                <span class="truncate">{{ ch.label }}</span>
               </span>
               <span
                 v-if="validationErrors[`curves.${ch.key}`]"
-                class="text-rose-500"
+                class="qb-badge-xs"
+                style="color: var(--qb-rose); border-color: var(--qb-rose-border)"
                 title="曲线存在校验错误"
               >!</span>
+              <span
+                v-else-if="evalSummary?.dominantChannel === ch.key && (evalSummary?.perChannel[ch.key] ?? 0) > 0"
+                class="qb-badge-xs"
+                style="color: var(--qb-emerald); border-color: var(--qb-emerald-border)"
+              >
+                主导
+              </span>
+              <span v-else class="qb-mono text-[10.5px] font-normal text-[var(--qb-text-3)]">
+                {{ effectiveDraft.curves[ch.key].length > 0 ? `${effectiveDraft.curves[ch.key].length}点` : '关' }}
+              </span>
             </div>
-            <div class="w-full truncate text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
-              <template v-if="getChannelTemp(latest?.temperatures, ch.key) !== null">
-                {{ getChannelTemp(latest?.temperatures, ch.key)?.toFixed(1) }}°C
+
+            <div class="qb-mono tabular-nums flex items-center justify-between text-[11px] text-[var(--qb-text-2)]">
+              <span>
+                {{ getChannelTemp(latest?.temperatures, ch.key) !== null ? `${getChannelTemp(latest?.temperatures, ch.key)?.toFixed(1)}°C` : '--' }}
+              </span>
+              <span>
                 <template v-if="effectiveDraft.curves[ch.key].length > 0">
-                  <template v-if="unit === 'rpm'">
-                    → {{ (evalSummary?.perChannel[ch.key] ?? 0) > 0 ? `${pwmToRpm(evalSummary?.perChannel[ch.key] ?? 0, calPoints)} RPM` : '不提速' }}
+                  <template v-if="(evalSummary?.perChannel[ch.key] ?? 0) > 0">
+                    {{
+                      unit === 'rpm'
+                        ? `${pwmToRpm(evalSummary?.perChannel[ch.key] ?? 0, calPoints)} RPM`
+                        : `PWM ${evalSummary?.perChannel[ch.key] ?? 0}`
+                    }}
                   </template>
-                  <template v-else>
-                    → PWM {{ evalSummary?.perChannel[ch.key] ?? 0 }}
-                  </template>
+                  <template v-else>不提速</template>
                 </template>
-                <template v-else>· 未启用</template>
-              </template>
-              <template v-else>
-                {{ effectiveDraft.curves[ch.key].length > 0 ? `${effectiveDraft.curves[ch.key].length} 点 · 暂无盘温` : '暂无盘温 · 留空' }}
-              </template>
+                <template v-else>未启用</template>
+              </span>
+            </div>
+
+            <div class="qb-bar-track h-[3px]">
+              <div
+                class="qb-bar-fill"
+                :style="{
+                  width: `${voteBarPct(ch.key)}%`,
+                  background:
+                    evalSummary?.dominantChannel === ch.key && (evalSummary?.perChannel[ch.key] ?? 0) > 0
+                      ? 'var(--qb-emerald)'
+                      : 'var(--qb-accent)',
+                }"
+              ></div>
             </div>
           </button>
         </div>
 
-        <!-- Workbench Body: Left SVG Editor + Right Point Table -->
-        <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          <div class="flex flex-col gap-2.5 lg:col-span-7 xl:col-span-8">
-            <CurveEditorSvg
-              :unit="unit"
-              :points="activePoints"
-              :rpm-points="activeRpmPoints"
-              :min-pwm="effectiveDraft.min_pwm"
-              :max-pwm="effectiveDraft.max_pwm"
-              :min-rpm="rpmDraft.min_rpm"
-              :max-rpm="rpmDraft.max_rpm"
-              :calibration="calPoints"
-              :current-temp="activeChannelTemp"
-              :channel-label="activeChannelMeta.label"
-              :test-target-rpm="activeFanTest.active ? activeFanTest.target_rpm : null"
-              :test-target-pwm="activeFanTest.active ? activeFanTest.target_pwm : null"
-              :disabled="isReadOnly"
-              @update:points="updateActivePoints"
-              @update:rpm-points="updateActiveRpmPoints"
-            />
-
-            <!-- Real-time 6-channel evaluation decision strip -->
-            <div
-              v-if="evalSummary"
-              class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs tabular-nums dark:border-slate-800 dark:bg-slate-950/60"
-            >
-              <span>
-                <strong>{{ draft.mode === 'auto' ? '6 路综合预测：' : '曲线参考预测（当前未生效）：' }}</strong>
-                <template v-if="dominantLabel">
-                  由 <strong class="text-sky-600 dark:text-sky-400">{{ dominantLabel }}</strong> 主导
-                </template>
-                <template v-else>
-                  各通道均低于首点（执行下限）
-                </template>
-                →
-                <strong class="text-emerald-600 dark:text-emerald-400">
-                  目标 {{ pwmToRpm(evalSummary.targetPWM, calPoints) }} RPM
-                </strong>
-                <span class="text-slate-500 dark:text-slate-400">
-                  (PWM {{ evalSummary.targetPWM }} · {{ pwmToPercent(evalSummary.targetPWM) }}%)
+        <!-- Center SVG Curve Canvas -->
+        <div class="flex min-w-0 flex-col gap-2.5 p-3.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 class="qb-panel-title">{{ activeChannelMeta.label }} 温控曲线</h2>
+                <code class="qb-mono text-[11px] text-[var(--qb-text-3)]">{{ activeChannelMeta.confKey }}</code>
+                <span v-if="draft.mode !== 'auto'" class="qb-tag qb-tag-warn">
+                  MODE={{ draft.mode }} 暂不生效
                 </span>
-              </span>
-              <span class="text-slate-500 dark:text-slate-400">
-                当前实测 {{ latest?.fan.rpm ?? '--' }} RPM (PWM {{ latest?.fan.pwm ?? '--' }})
+              </div>
+              <div class="text-[11.5px] text-[var(--qb-text-3)]">{{ activeChannelMeta.description }}</div>
+            </div>
+
+            <div v-if="evalSummary" class="qb-mono tabular-nums text-[11.5px] text-[var(--qb-text-2)]">
+              综合预测：
+              <strong style="color: var(--qb-emerald)">
+                {{ pwmToRpm(evalSummary.targetPWM, calPoints) }} RPM
+              </strong>
+              <span>
+                (PWM {{ evalSummary.targetPWM }} · {{ dominantLabel ? `${dominantLabel} 主导` : '安全下限' }})
               </span>
             </div>
           </div>
 
-          <!-- Right Panel: Active Channel Toggle Switch & Point Table with Per-Node Acoustic Test -->
-          <div class="flex flex-col justify-between gap-3 rounded-lg border border-slate-200 p-3.5 dark:border-slate-800 lg:col-span-5 xl:col-span-4">
-            <div class="space-y-3">
-              <div class="flex items-start justify-between gap-2">
-                <div>
-                  <div class="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    {{ activeChannelMeta.label }}
-                  </div>
-                  <div class="text-[11px] text-slate-500 dark:text-slate-400">
-                    <code>{{ activeChannelMeta.confKey }}</code> · {{ activeChannelMeta.description }}
-                  </div>
-                </div>
-                <ToggleSwitch
-                  :model-value="activeChannelEnabled"
-                  on-text="已启用"
-                  off-text="已关闭"
-                  :disabled="isReadOnly"
-                  :aria-label="`切换 ${activeChannelMeta.label} 测温通道开关`"
-                  @update:model-value="toggleActiveChannel"
-                />
-              </div>
+          <CurveEditorSvg
+            :unit="unit"
+            :points="activePoints"
+            :rpm-points="activeRpmPoints"
+            :min-pwm="effectiveDraft.min_pwm"
+            :max-pwm="effectiveDraft.max_pwm"
+            :min-rpm="rpmDraft.min_rpm"
+            :max-rpm="rpmDraft.max_rpm"
+            :calibration="calPoints"
+            :current-temp="activeChannelTemp"
+            :channel-label="activeChannelMeta.label"
+            :test-target-rpm="activeFanTest.active ? activeFanTest.target_rpm : null"
+            :test-target-pwm="activeFanTest.active ? activeFanTest.target_pwm : null"
+            :disabled="isReadOnly"
+            @update:points="updateActivePoints"
+            @update:rpm-points="updateActiveRpmPoints"
+          />
+        </div>
 
-              <div v-if="activeChannelEnabled" class="overflow-x-auto">
-                <table class="w-full border-collapse text-xs tabular-nums">
-                  <thead>
-                    <tr class="border-b border-slate-200 text-left text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
-                      <th class="py-1.5 pr-1.5">#</th>
-                      <th class="py-1.5 pr-1.5">温度 (°C)</th>
-                      <th class="py-1.5 pr-1.5">{{ unit === 'rpm' ? '转速 (RPM)' : 'PWM' }}</th>
-                      <th class="py-1.5 pr-1.5">{{ unit === 'rpm' ? '换算 PWM' : '约 RPM' }}</th>
-                      <th class="py-1.5 text-right">试速 / 删</th>
-                    </tr>
-                  </thead>
-                  <tbody v-if="unit === 'rpm'">
-                    <tr
-                      v-for="(pt, idx) in activeRpmPoints"
-                      :key="idx"
-                      class="border-b border-slate-100 dark:border-slate-800/70"
-                    >
-                      <td class="py-1.5 pr-1.5 text-slate-400">{{ idx + 1 }}</td>
-                      <td class="py-1.5 pr-1.5">
-                        <input
-                          v-model.number="pt.temp"
-                          type="number"
-                          min="0"
-                          max="150"
-                          :disabled="isReadOnly"
-                          class="w-14 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-1 text-right font-medium dark:border-slate-700 dark:bg-slate-950"
-                        />
-                      </td>
-                      <td class="py-1.5 pr-1.5">
-                        <input
-                          v-model.number="pt.rpm"
-                          type="number"
-                          :min="MIN_TARGET_RPM"
-                          :max="MAX_TARGET_RPM"
-                          step="10"
-                          :disabled="isReadOnly"
-                          class="w-20 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-1 text-right font-medium dark:border-slate-700 dark:bg-slate-950"
-                        />
-                      </td>
-                      <td class="py-1.5 pr-1.5 text-slate-500 dark:text-slate-400">
-                        {{ rpmToPwm(pt.rpm, calPoints) }}
-                      </td>
-                      <td class="py-1.5 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          :disabled="isReadOnly || testBusy || pt.rpm < MIN_TARGET_RPM || pt.rpm > MAX_TARGET_RPM"
-                          class="mr-1 rounded border border-purple-500/35 bg-purple-500/10 px-1.5 py-0.5 text-[11px] font-medium text-purple-700 transition hover:bg-purple-500/20 disabled:cursor-not-allowed disabled:opacity-40 dark:text-purple-300"
-                          :title="`临时试听 ${pt.rpm} RPM 噪声`"
-                          @click="runSpeedTest({ rpm: pt.rpm, label: `${activeChannelMeta.shortLabel} ${pt.temp}°C 节点` })"
-                        >
-                          试速
-                        </button>
-                        <button
-                          type="button"
-                          :disabled="isReadOnly"
-                          class="rounded px-1 py-0.5 text-slate-400 transition hover:bg-rose-500/10 hover:text-rose-500 disabled:cursor-not-allowed"
-                          title="删除此节点"
-                          @click="removePointAt(idx)"
-                        >
-                          ×
-                        </button>
-                      </td>
-                    </tr>
-                  </tbody>
-                  <tbody v-else>
-                    <tr
-                      v-for="(pt, idx) in activePoints"
-                      :key="idx"
-                      class="border-b border-slate-100 dark:border-slate-800/70"
-                    >
-                      <td class="py-1.5 pr-1.5 text-slate-400">{{ idx + 1 }}</td>
-                      <td class="py-1.5 pr-1.5">
-                        <input
-                          v-model.number="pt.temp"
-                          type="number"
-                          min="0"
-                          max="150"
-                          :disabled="isReadOnly"
-                          class="w-14 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-1 text-right font-medium dark:border-slate-700 dark:bg-slate-950"
-                        />
-                      </td>
-                      <td class="py-1.5 pr-1.5">
-                        <input
-                          v-model.number="pt.pwm"
-                          type="number"
-                          :min="MIN_SAFE_PWM"
-                          :max="MAX_SAFE_PWM"
-                          :disabled="isReadOnly"
-                          class="w-16 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-1 text-right font-medium dark:border-slate-700 dark:bg-slate-950"
-                        />
-                      </td>
-                      <td class="py-1.5 pr-1.5 text-slate-500 dark:text-slate-400">
-                        {{ pwmToRpm(pt.pwm, calPoints) }}
-                      </td>
-                      <td class="py-1.5 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          :disabled="isReadOnly || testBusy || pt.pwm < MIN_SAFE_PWM || pt.pwm > MAX_SAFE_PWM"
-                          class="mr-1 rounded border border-purple-500/35 bg-purple-500/10 px-1.5 py-0.5 text-[11px] font-medium text-purple-700 transition hover:bg-purple-500/20 disabled:cursor-not-allowed disabled:opacity-40 dark:text-purple-300"
-                          :title="`临时试听 PWM ${pt.pwm} 噪声`"
-                          @click="runSpeedTest({ pwm: pt.pwm, label: `${activeChannelMeta.shortLabel} ${pt.temp}°C 节点` })"
-                        >
-                          试速
-                        </button>
-                        <button
-                          type="button"
-                          :disabled="isReadOnly"
-                          class="rounded px-1 py-0.5 text-slate-400 transition hover:bg-rose-500/10 hover:text-rose-500 disabled:cursor-not-allowed"
-                          title="删除此节点"
-                          @click="removePointAt(idx)"
-                        >
-                          ×
-                        </button>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              <div
-                v-else
-                class="rounded-lg border border-dashed border-slate-200 px-3 py-5 text-center text-xs text-slate-400 dark:border-slate-800"
-              >
-                该通道曲线已留空（宿主机忽略此通道）。
-              </div>
+        <!-- Right Inspector: Channel Switch + Node Table -->
+        <div class="curve-inspector">
+          <div class="flex flex-col gap-2.5">
+            <div class="flex items-center justify-between border-b border-[var(--qb-border)] pb-2">
+              <span class="text-xs font-semibold text-[var(--qb-text-1)]">节点编辑器</span>
+              <ToggleSwitch
+                :model-value="activeChannelEnabled"
+                on-text="已启用"
+                off-text="已关闭"
+                :disabled="isReadOnly"
+                :aria-label="`切换 ${activeChannelMeta.label} 测温通道开关`"
+                @update:model-value="toggleActiveChannel"
+              />
             </div>
 
-            <div class="space-y-2 border-t border-slate-200 pt-2.5 dark:border-slate-800">
-              <p v-if="activeChannelError" class="text-xs text-rose-500">
-                ▲ {{ activeChannelError }}
-              </p>
-              <div class="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  :disabled="isReadOnly"
-                  class="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-45 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-                  @click="addPoint"
-                >
-                  + 新增节点
-                </button>
-                <span
-                  v-if="!activeChannelError && activeChannelEnabled"
-                  class="text-[11px] text-emerald-600 dark:text-emerald-400"
-                >
-                  {{ unit === 'rpm' ? '✓ 升序与 900~2500 校验通过' : '✓ 升序与 ≥40 校验通过' }}
-                </span>
-              </div>
+            <div v-if="activeChannelEnabled" class="overflow-x-auto">
+              <table class="qb-tbl text-[11.5px]">
+                <thead>
+                  <tr>
+                    <th class="!px-1 !py-1.5">#</th>
+                    <th class="!px-1 !py-1.5">温度</th>
+                    <th class="!px-1 !py-1.5">{{ unit === 'rpm' ? 'RPM' : 'PWM' }}</th>
+                    <th class="!px-1 !py-1.5 text-right">操作</th>
+                  </tr>
+                </thead>
+                <tbody v-if="unit === 'rpm'">
+                  <tr v-for="(pt, idx) in activeRpmPoints" :key="idx">
+                    <td class="qb-mono !px-1 !py-1.5 text-[var(--qb-text-3)]">{{ idx + 1 }}</td>
+                    <td class="!px-1 !py-1.5">
+                      <input
+                        v-model.number="pt.temp"
+                        type="number"
+                        min="0"
+                        max="150"
+                        :aria-label="`第 ${idx + 1} 点温度`"
+                        :disabled="isReadOnly"
+                        class="qb-num-input !w-[52px]"
+                      />
+                    </td>
+                    <td class="!px-1 !py-1.5">
+                      <input
+                        v-model.number="pt.rpm"
+                        type="number"
+                        :min="MIN_TARGET_RPM"
+                        :max="MAX_TARGET_RPM"
+                        step="10"
+                        :aria-label="`第 ${idx + 1} 点转速`"
+                        :disabled="isReadOnly"
+                        class="qb-num-input !w-[66px]"
+                      />
+                    </td>
+                    <td class="!px-1 !py-1.5 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        :disabled="isReadOnly || testBusy || pt.rpm < MIN_TARGET_RPM || pt.rpm > MAX_TARGET_RPM"
+                        class="qb-btn qb-btn-xs qb-btn-purple mr-1"
+                        :title="`试听 ${pt.rpm} RPM`"
+                        @click="runSpeedTest({ rpm: pt.rpm, label: `${activeChannelMeta.shortLabel} ${pt.temp}°C 节点` })"
+                      >
+                        ▶
+                      </button>
+                      <button
+                        type="button"
+                        :disabled="isReadOnly"
+                        class="qb-btn qb-btn-xs"
+                        title="删除节点"
+                        @click="removePointAt(idx)"
+                      >
+                        ×
+                      </button>
+                    </td>
+                  </tr>
+                </tbody>
+                <tbody v-else>
+                  <tr v-for="(pt, idx) in activePoints" :key="idx">
+                    <td class="qb-mono !px-1 !py-1.5 text-[var(--qb-text-3)]">{{ idx + 1 }}</td>
+                    <td class="!px-1 !py-1.5">
+                      <input
+                        v-model.number="pt.temp"
+                        type="number"
+                        min="0"
+                        max="150"
+                        :aria-label="`第 ${idx + 1} 点温度`"
+                        :disabled="isReadOnly"
+                        class="qb-num-input !w-[52px]"
+                      />
+                    </td>
+                    <td class="!px-1 !py-1.5">
+                      <input
+                        v-model.number="pt.pwm"
+                        type="number"
+                        :min="MIN_SAFE_PWM"
+                        :max="MAX_SAFE_PWM"
+                        :aria-label="`第 ${idx + 1} 点 PWM`"
+                        :disabled="isReadOnly"
+                        class="qb-num-input !w-[60px]"
+                      />
+                    </td>
+                    <td class="!px-1 !py-1.5 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        :disabled="isReadOnly || testBusy || pt.pwm < MIN_SAFE_PWM || pt.pwm > MAX_SAFE_PWM"
+                        class="qb-btn qb-btn-xs qb-btn-purple mr-1"
+                        :title="`试听 PWM ${pt.pwm}`"
+                        @click="runSpeedTest({ pwm: pt.pwm, label: `${activeChannelMeta.shortLabel} ${pt.temp}°C 节点` })"
+                      >
+                        ▶
+                      </button>
+                      <button
+                        type="button"
+                        :disabled="isReadOnly"
+                        class="qb-btn qb-btn-xs"
+                        title="删除节点"
+                        @click="removePointAt(idx)"
+                      >
+                        ×
+                      </button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div
+              v-else
+              class="rounded-[var(--qb-radius-sm)] border border-dashed border-[var(--qb-border)] px-3 py-6 text-center text-xs text-[var(--qb-text-3)]"
+            >
+              该通道已留空<br />宿主机忽略此测温源
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-2 border-t border-[var(--qb-border)] pt-2.5">
+            <p v-if="activeChannelError" role="alert" class="text-xs" style="color: var(--qb-rose)">
+              ▲ {{ activeChannelError }}
+            </p>
+            <div class="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                :disabled="isReadOnly"
+                class="qb-btn qb-btn-sm"
+                @click="addPoint"
+              >
+                + 新增节点
+              </button>
+              <span
+                v-if="!activeChannelError && activeChannelEnabled"
+                class="text-[11px]"
+                style="color: var(--qb-emerald)"
+              >
+                ✓ 严格升序有效
+              </span>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- Basic Parameters 3-Column Grid -->
-      <section class="grid grid-cols-1 gap-3.5 md:grid-cols-3">
-        <!-- Safety Bounds (adapts to RPM or PWM unit) -->
-        <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/75">
-          <h3 class="mb-3 text-sm font-semibold text-slate-900 dark:text-slate-100">安全边界</h3>
-          <div v-if="unit === 'rpm'" class="space-y-3 text-xs">
+      <!-- Collapsible TS-466C 9-Point Empirical Calibration Plot -->
+      <section v-if="showCalibration" class="qb-panel">
+        <div class="qb-panel-head">
+          <h3 class="qb-panel-title">TS-466C 实测 PWM ↔ RPM 换算曲线</h3>
+          <button type="button" class="qb-btn qb-btn-xs" @click="showCalibration = false">
+            收起
+          </button>
+        </div>
+        <div class="qb-panel-body grid grid-cols-1 items-center gap-3.5 md:grid-cols-[1.35fr_1fr]">
+          <svg
+            :viewBox="`0 0 ${CAL_W} ${CAL_H}`"
+            class="block h-auto w-full"
+            role="img"
+            aria-label="TS-466C PWM 与转速实测换算曲线"
+          >
+            <rect
+              :x="CAL_PAD.left"
+              :y="CAL_PAD.top"
+              :width="calX(76) - CAL_PAD.left"
+              :height="CAL_PH"
+              fill="var(--qb-rose)"
+              fill-opacity="0.10"
+            />
+            <text :x="CAL_PAD.left + 4" :y="CAL_PAD.top + 11" font-size="9" fill="var(--qb-rose)">
+              非单调回弹区
+            </text>
+            <g v-for="r in [700, 1300, 1900, 2500]" :key="'cr-' + r">
+              <line
+                :x1="CAL_PAD.left"
+                :y1="calY(r)"
+                :x2="CAL_W - CAL_PAD.right"
+                :y2="calY(r)"
+                stroke="var(--qb-border)"
+              />
+              <text
+                :x="CAL_PAD.left - 5"
+                :y="calY(r) + 3"
+                text-anchor="end"
+                fill="var(--qb-text-3)"
+                font-size="9"
+                class="qb-mono"
+              >
+                {{ r }}
+              </text>
+            </g>
+            <text
+              v-for="p in [40, 76, 130, 200, 255]"
+              :key="'cp-' + p"
+              :x="calX(p)"
+              :y="CAL_H - 6"
+              text-anchor="middle"
+              fill="var(--qb-text-3)"
+              font-size="9"
+              class="qb-mono"
+            >
+              {{ p }}
+            </text>
+            <polyline
+              fill="none"
+              stroke="var(--qb-text-3)"
+              stroke-dasharray="3 3"
+              stroke-width="1.3"
+              :points="rawCalPolyline"
+            />
+            <polyline
+              fill="none"
+              stroke="var(--qb-accent)"
+              stroke-width="2.2"
+              :points="ctlCalPolyline"
+            />
+            <circle
+              v-for="pt in rawCalPoints"
+              :key="'cd-' + pt.pwm"
+              :cx="calX(pt.pwm)"
+              :cy="calY(pt.rpm)"
+              r="3.2"
+              :fill="pt.pwm < 76 ? 'var(--qb-rose)' : 'var(--qb-accent)'"
+            />
+          </svg>
+
+          <div class="qb-mono tabular-nums flex flex-wrap gap-1.5">
+            <span
+              v-for="pt in rawCalPoints"
+              :key="'cb-' + pt.pwm"
+              class="qb-badge-xs"
+              :style="pt.pwm < 76 ? { color: 'var(--qb-rose)', borderColor: 'var(--qb-rose-border)' } : {}"
+            >
+              PWM {{ pt.pwm }} → {{ pt.rpm }}
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Bottom 3-Column Hairline Parameter Ribbon -->
+      <section class="qb-ribbon param-ribbon">
+        <!-- 1. Safety Bounds -->
+        <div class="qb-ribbon-cell">
+          <h3 class="qb-panel-title">安全边界</h3>
+          <div v-if="unit === 'rpm'" class="flex flex-col gap-2.5 text-xs">
             <label class="flex items-center justify-between gap-2">
               <div>
-                <div class="font-medium text-slate-700 dark:text-slate-200">最低转速 (RPM)</div>
-                <div class="text-[11px] tabular-nums text-slate-400">
-                  900~2500 · 换算 MIN_PWM={{ rpmToPwm(rpmDraft.min_rpm, calPoints) }}
+                <div class="font-medium text-[var(--qb-text-1)]">最低转速 (RPM)</div>
+                <div class="qb-mono tabular-nums text-[11px] text-[var(--qb-text-3)]">
+                  换算 MIN_PWM={{ rpmToPwm(rpmDraft.min_rpm, calPoints) }}
                 </div>
               </div>
               <input
@@ -1691,16 +1679,18 @@ onUnmounted(() => {
                 :max="MAX_TARGET_RPM"
                 step="10"
                 :disabled="isReadOnly"
-                class="w-24 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-right font-semibold tabular-nums dark:border-slate-700 dark:bg-slate-950"
+                class="qb-num-input w-[76px]"
               />
             </label>
-            <p v-if="validationErrors.min_rpm" class="text-rose-500">{{ validationErrors.min_rpm }}</p>
+            <p v-if="validationErrors.min_rpm" class="text-[11px]" style="color: var(--qb-rose)">
+              {{ validationErrors.min_rpm }}
+            </p>
 
             <label class="flex items-center justify-between gap-2">
               <div>
-                <div class="font-medium text-slate-700 dark:text-slate-200">最高转速 (RPM)</div>
-                <div class="text-[11px] tabular-nums text-slate-400">
-                  ≥ 最低转速 · 换算 MAX_PWM={{ rpmToPwm(rpmDraft.max_rpm, calPoints) }}
+                <div class="font-medium text-[var(--qb-text-1)]">最高转速 (RPM)</div>
+                <div class="qb-mono tabular-nums text-[11px] text-[var(--qb-text-3)]">
+                  换算 MAX_PWM={{ rpmToPwm(rpmDraft.max_rpm, calPoints) }}
                 </div>
               </div>
               <input
@@ -1710,18 +1700,20 @@ onUnmounted(() => {
                 :max="MAX_TARGET_RPM"
                 step="10"
                 :disabled="isReadOnly"
-                class="w-24 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-right font-semibold tabular-nums dark:border-slate-700 dark:bg-slate-950"
+                class="qb-num-input w-[76px]"
               />
             </label>
-            <p v-if="validationErrors.max_rpm" class="text-rose-500">{{ validationErrors.max_rpm }}</p>
+            <p v-if="validationErrors.max_rpm" class="text-[11px]" style="color: var(--qb-rose)">
+              {{ validationErrors.max_rpm }}
+            </p>
           </div>
 
-          <div v-else class="space-y-3 text-xs">
+          <div v-else class="flex flex-col gap-2.5 text-xs">
             <label class="flex items-center justify-between gap-2">
               <div>
-                <div class="font-medium text-slate-700 dark:text-slate-200">MIN_PWM</div>
-                <div class="text-[11px] tabular-nums text-slate-400">
-                  40~255 · 约 {{ pwmToRpm(draft.min_pwm, calPoints) }} RPM
+                <div class="font-medium text-[var(--qb-text-1)]">MIN_PWM</div>
+                <div class="qb-mono tabular-nums text-[11px] text-[var(--qb-text-3)]">
+                  约 {{ pwmToRpm(draft.min_pwm, calPoints) }} RPM
                 </div>
               </div>
               <input
@@ -1730,16 +1722,18 @@ onUnmounted(() => {
                 min="40"
                 max="255"
                 :disabled="isReadOnly"
-                class="w-20 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-right font-semibold tabular-nums dark:border-slate-700 dark:bg-slate-950"
+                class="qb-num-input"
               />
             </label>
-            <p v-if="validationErrors.min_pwm" class="text-rose-500">{{ validationErrors.min_pwm }}</p>
+            <p v-if="validationErrors.min_pwm" class="text-[11px]" style="color: var(--qb-rose)">
+              {{ validationErrors.min_pwm }}
+            </p>
 
             <label class="flex items-center justify-between gap-2">
               <div>
-                <div class="font-medium text-slate-700 dark:text-slate-200">MAX_PWM</div>
-                <div class="text-[11px] tabular-nums text-slate-400">
-                  ≥ MIN_PWM · 约 {{ pwmToRpm(draft.max_pwm, calPoints) }} RPM
+                <div class="font-medium text-[var(--qb-text-1)]">MAX_PWM</div>
+                <div class="qb-mono tabular-nums text-[11px] text-[var(--qb-text-3)]">
+                  约 {{ pwmToRpm(draft.max_pwm, calPoints) }} RPM
                 </div>
               </div>
               <input
@@ -1748,21 +1742,23 @@ onUnmounted(() => {
                 min="40"
                 max="255"
                 :disabled="isReadOnly"
-                class="w-20 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-right font-semibold tabular-nums dark:border-slate-700 dark:bg-slate-950"
+                class="qb-num-input"
               />
             </label>
-            <p v-if="validationErrors.max_pwm" class="text-rose-500">{{ validationErrors.max_pwm }}</p>
+            <p v-if="validationErrors.max_pwm" class="text-[11px]" style="color: var(--qb-rose)">
+              {{ validationErrors.max_pwm }}
+            </p>
           </div>
         </div>
 
-        <!-- Smoothing & Hysteresis -->
-        <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/75">
-          <h3 class="mb-3 text-sm font-semibold text-slate-900 dark:text-slate-100">平滑与滞回</h3>
-          <div class="space-y-3 text-xs">
+        <!-- 2. Smoothing & Hysteresis -->
+        <div class="qb-ribbon-cell">
+          <h3 class="qb-panel-title">平滑与滞回</h3>
+          <div class="flex flex-col gap-2.5 text-xs">
             <label class="flex items-center justify-between gap-2">
               <div>
-                <div class="font-medium text-slate-700 dark:text-slate-200">DOWN_STEP</div>
-                <div class="text-[11px] text-slate-400">降速平滑步长 (1~255)</div>
+                <div class="font-medium text-[var(--qb-text-1)]">DOWN_STEP</div>
+                <div class="text-[11px] text-[var(--qb-text-3)]">每周期最大降速步长 (PWM)</div>
               </div>
               <input
                 v-model.number="draft.down_step"
@@ -1770,15 +1766,17 @@ onUnmounted(() => {
                 min="1"
                 max="255"
                 :disabled="isReadOnly"
-                class="w-20 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-right font-semibold tabular-nums dark:border-slate-700 dark:bg-slate-950"
+                class="qb-num-input"
               />
             </label>
-            <p v-if="validationErrors.down_step" class="text-rose-500">{{ validationErrors.down_step }}</p>
+            <p v-if="validationErrors.down_step" class="text-[11px]" style="color: var(--qb-rose)">
+              {{ validationErrors.down_step }}
+            </p>
 
             <label class="flex items-center justify-between gap-2">
               <div>
-                <div class="font-medium text-slate-700 dark:text-slate-200">HYSTERESIS</div>
-                <div class="text-[11px] text-slate-400">降速滞回死区 (0~50°C)</div>
+                <div class="font-medium text-[var(--qb-text-1)]">HYSTERESIS</div>
+                <div class="text-[11px] text-[var(--qb-text-3)]">降速滞回死区 (°C)</div>
               </div>
               <input
                 v-model.number="draft.hysteresis"
@@ -1786,21 +1784,23 @@ onUnmounted(() => {
                 min="0"
                 max="50"
                 :disabled="isReadOnly"
-                class="w-20 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-right font-semibold tabular-nums dark:border-slate-700 dark:bg-slate-950"
+                class="qb-num-input"
               />
             </label>
-            <p v-if="validationErrors.hysteresis" class="text-rose-500">{{ validationErrors.hysteresis }}</p>
+            <p v-if="validationErrors.hysteresis" class="text-[11px]" style="color: var(--qb-rose)">
+              {{ validationErrors.hysteresis }}
+            </p>
           </div>
         </div>
 
-        <!-- Polling Intervals -->
-        <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/75">
-          <h3 class="mb-3 text-sm font-semibold text-slate-900 dark:text-slate-100">宿主机轮询周期</h3>
-          <div class="space-y-3 text-xs">
+        <!-- 3. Host Polling Intervals -->
+        <div class="qb-ribbon-cell">
+          <h3 class="qb-panel-title">宿主机轮询周期</h3>
+          <div class="flex flex-col gap-2.5 text-xs">
             <label class="flex items-center justify-between gap-2">
               <div>
-                <div class="font-medium text-slate-700 dark:text-slate-200">INTERVAL</div>
-                <div class="text-[11px] text-slate-400">温控与热加载周期 (1~60s)</div>
+                <div class="font-medium text-[var(--qb-text-1)]">INTERVAL</div>
+                <div class="text-[11px] text-[var(--qb-text-3)]">温控与热加载周期 (s)</div>
               </div>
               <input
                 v-model.number="draft.interval"
@@ -1808,15 +1808,17 @@ onUnmounted(() => {
                 min="1"
                 max="60"
                 :disabled="isReadOnly"
-                class="w-20 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-right font-semibold tabular-nums dark:border-slate-700 dark:bg-slate-950"
+                class="qb-num-input"
               />
             </label>
-            <p v-if="validationErrors.interval" class="text-rose-500">{{ validationErrors.interval }}</p>
+            <p v-if="validationErrors.interval" class="text-[11px]" style="color: var(--qb-rose)">
+              {{ validationErrors.interval }}
+            </p>
 
             <label class="flex items-center justify-between gap-2">
               <div>
-                <div class="font-medium text-slate-700 dark:text-slate-200">DISK_INTERVAL</div>
-                <div class="text-[11px] text-slate-400">硬盘测温周期 (10~600s)</div>
+                <div class="font-medium text-[var(--qb-text-1)]">DISK_INTERVAL</div>
+                <div class="text-[11px] text-[var(--qb-text-3)]">硬盘测温间隔 (s)</div>
               </div>
               <input
                 v-model.number="draft.disk_interval"
@@ -1824,13 +1826,126 @@ onUnmounted(() => {
                 min="10"
                 max="600"
                 :disabled="isReadOnly"
-                class="w-20 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-right font-semibold tabular-nums dark:border-slate-700 dark:bg-slate-950"
+                class="qb-num-input"
               />
             </label>
-            <p v-if="validationErrors.disk_interval" class="text-rose-500">{{ validationErrors.disk_interval }}</p>
+            <p v-if="validationErrors.disk_interval" class="text-[11px]" style="color: var(--qb-rose)">
+              {{ validationErrors.disk_interval }}
+            </p>
           </div>
         </div>
       </section>
     </template>
   </div>
 </template>
+
+<style scoped>
+.fan-studio {
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr) 290px;
+  background: var(--qb-bg-surface);
+  border: 1px solid var(--qb-border);
+  border-radius: var(--qb-radius-md);
+  overflow: hidden;
+}
+
+.ch-rail {
+  border-right: 1px solid var(--qb-border);
+  display: flex;
+  flex-direction: column;
+}
+
+.ch-rail-head {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--qb-border);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--qb-text-3);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  display: flex;
+  justify-content: space-between;
+}
+
+.ch-row {
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--qb-border);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transition: background-color 120ms ease;
+}
+
+.ch-row:last-child {
+  border-bottom: none;
+}
+
+.ch-row:hover {
+  background: var(--qb-bg-subtle);
+}
+
+.ch-row.is-active {
+  background: var(--qb-bg-active);
+  box-shadow: inset 2px 0 0 var(--qb-accent);
+}
+
+.curve-inspector {
+  border-left: 1px solid var(--qb-border);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.param-ribbon {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 1080px) {
+  .fan-studio {
+    grid-template-columns: 1fr;
+  }
+
+  .ch-rail {
+    border-right: none;
+    border-bottom: 1px solid var(--qb-border);
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .ch-rail-head {
+    grid-column: 1 / -1;
+  }
+
+  .ch-row {
+    border-right: 1px solid var(--qb-border);
+  }
+
+  .curve-inspector {
+    border-left: none;
+    border-top: 1px solid var(--qb-border);
+  }
+
+  .param-ribbon {
+    grid-template-columns: 1fr;
+  }
+
+  .param-ribbon :deep(.qb-ribbon-cell) {
+    border-right: none;
+    border-bottom: 1px solid var(--qb-border);
+  }
+
+  .param-ribbon :deep(.qb-ribbon-cell:last-child) {
+    border-bottom: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .ch-rail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+</style>

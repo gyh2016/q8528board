@@ -29,23 +29,31 @@ const emit = defineEmits<{
     :aria-checked="modelValue"
     :aria-label="ariaLabel || label || '切换开关'"
     :disabled="disabled"
-    class="group inline-flex shrink-0 items-center gap-2 rounded-lg px-2 py-1 text-xs font-medium transition hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-slate-800/80"
+    class="inline-flex shrink-0 items-center gap-2 rounded-[var(--qb-radius-sm)] px-1.5 py-1 text-xs font-medium transition-colors hover:bg-[var(--qb-bg-hover)] disabled:opacity-45"
     @click="emit('update:modelValue', !modelValue)"
   >
-    <span v-if="label" class="text-slate-700 dark:text-slate-200">{{ label }}</span>
+    <span v-if="label" class="text-[var(--qb-text-2)]">{{ label }}</span>
     <span
-      class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-transparent transition-colors duration-200"
-      :class="modelValue ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-700'"
+      class="relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full border transition-colors duration-150"
+      :class="
+        modelValue
+          ? 'border-[var(--qb-accent)] bg-[var(--qb-accent-soft)]'
+          : 'border-[var(--qb-border-strong)] bg-[var(--qb-bg-hover)]'
+      "
     >
       <span
-        class="pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow-sm ring-0 transition-transform duration-200"
-        :class="modelValue ? 'translate-x-4' : 'translate-x-0.5'"
+        class="pointer-events-none inline-block h-3 w-3 rounded-full transition-transform duration-150"
+        :class="
+          modelValue
+            ? 'translate-x-[15px] bg-[var(--qb-accent)]'
+            : 'translate-x-[2px] bg-[var(--qb-text-3)]'
+        "
       ></span>
     </span>
     <span
       v-if="onText || offText"
-      class="text-[11px] transition-colors"
-      :class="modelValue ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'"
+      class="text-[11px]"
+      :class="modelValue ? 'text-[var(--qb-accent)] font-medium' : 'text-[var(--qb-text-3)]'"
     >
       {{ modelValue ? onText : offText }}
     </span>

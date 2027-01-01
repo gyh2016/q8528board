@@ -6,7 +6,7 @@ export type ResolvedTheme = 'light' | 'dark'
 const STORAGE_KEY = 'q8528board.theme.v2'
 
 function readSavedPreference(): ThemePreference {
-  if (typeof localStorage === 'undefined') return 'system'
+  if (typeof localStorage === 'undefined') return 'light'
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw === 'system' || raw === 'light' || raw === 'dark') {
@@ -15,7 +15,7 @@ function readSavedPreference(): ThemePreference {
   } catch {
     // ignore storage access errors
   }
-  return 'system'
+  return 'light'
 }
 
 const preference = ref<ThemePreference>(readSavedPreference())
@@ -50,11 +50,7 @@ export function useTheme() {
   function setTheme(next: ThemePreference) {
     preference.value = next
     try {
-      if (next === 'system') {
-        localStorage.removeItem(STORAGE_KEY)
-      } else {
-        localStorage.setItem(STORAGE_KEY, next)
-      }
+      localStorage.setItem(STORAGE_KEY, next)
     } catch {
       // ignore storage quota errors
     }

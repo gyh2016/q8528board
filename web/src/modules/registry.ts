@@ -4,6 +4,7 @@ import type { SystemModules } from '../api/types'
 export interface BoardModuleDef {
   id: 'overview' | 'fan' | 'logs' | 'leds' | 'hardware'
   capabilityKey: keyof SystemModules
+  group: 'control' | 'diagnostics'
   label: string
   shortLabel: string
   path: string
@@ -13,13 +14,13 @@ export interface BoardModuleDef {
 
 /**
  * Configuration-driven module registry.
- * Phase 1 activates overview, fan, and logs; Phase 2+ modules (leds, hardware)
- * automatically appear in navigation once implemented and enabled by /api/v1/system/info.
+ * Modules appear in navigation once implemented and enabled by /api/v1/system/info.
  */
 export const BOARD_MODULES: BoardModuleDef[] = [
   {
     id: 'overview',
     capabilityKey: 'telemetry',
+    group: 'control',
     label: '监控概览',
     shortLabel: '概览',
     path: '/',
@@ -29,6 +30,7 @@ export const BOARD_MODULES: BoardModuleDef[] = [
   {
     id: 'fan',
     capabilityKey: 'fan',
+    group: 'control',
     label: '风扇与温控',
     shortLabel: '温控',
     path: '/fan',
@@ -36,18 +38,9 @@ export const BOARD_MODULES: BoardModuleDef[] = [
     implemented: true,
   },
   {
-    id: 'logs',
-    capabilityKey: 'fan',
-    label: '温控日志',
-    shortLabel: '日志',
-    path: '/logs',
-    phase: 1,
-    implemented: true,
-  },
-  // Phase 2 hardware & LED modules
-  {
     id: 'leds',
     capabilityKey: 'leds',
+    group: 'control',
     label: '灯光控制',
     shortLabel: '灯光',
     path: '/leds',
@@ -57,10 +50,21 @@ export const BOARD_MODULES: BoardModuleDef[] = [
   {
     id: 'hardware',
     capabilityKey: 'hardware',
+    group: 'diagnostics',
     label: '硬件信息',
     shortLabel: '硬件',
     path: '/hardware',
     phase: 2,
+    implemented: true,
+  },
+  {
+    id: 'logs',
+    capabilityKey: 'fan',
+    group: 'diagnostics',
+    label: '温控日志',
+    shortLabel: '日志',
+    path: '/logs',
+    phase: 1,
     implemented: true,
   },
 ]

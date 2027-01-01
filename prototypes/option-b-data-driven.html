@@ -1,0 +1,1624 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Q8528Board — 方案 B：Premium Data-driven</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --sheet: #ffffff;
+    --well: #f1f3f7;
+    --hover: #eef1f6;
+    --border: #e3e7ef;
+    --border-strong: #cdd4e0;
+    --ink-1: #0f172a;
+    --ink-2: #475569;
+    --ink-3: #8391a7;
+    --primary: #2563eb;
+    --primary-hover: #1d4ed8;
+    --primary-soft: rgba(37, 99, 235, 0.08);
+    --emerald: #059669;
+    --emerald-soft: rgba(5, 150, 105, 0.09);
+    --amber: #d97706;
+    --amber-soft: rgba(217, 119, 6, 0.10);
+    --crimson: #dc2626;
+    --crimson-soft: rgba(220, 38, 38, 0.09);
+    --violet: #7c3aed;
+    --violet-soft: rgba(124, 58, 237, 0.09);
+    --teal: #0d9488;
+    --cyan: #0891b2;
+    --orange: #ea580c;
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 1px rgba(15, 23, 42, 0.02);
+    --radius: 10px;
+  }
+  html.dark {
+    --bg: #0c1017;
+    --sheet: #131924;
+    --well: #1a2230;
+    --hover: #212b3d;
+    --border: rgba(255,255,255,0.085);
+    --border-strong: rgba(255,255,255,0.16);
+    --ink-1: #f1f5f9;
+    --ink-2: #94a3b8;
+    --ink-3: #64748b;
+    --primary: #60a5fa;
+    --primary-hover: #3b82f6;
+    --primary-soft: rgba(96, 165, 250, 0.13);
+    --emerald: #10b981;
+    --emerald-soft: rgba(16, 185, 129, 0.13);
+    --amber: #f59e0b;
+    --amber-soft: rgba(245, 158, 11, 0.14);
+    --crimson: #f87171;
+    --crimson-soft: rgba(248, 113, 113, 0.13);
+    --violet: #a78bfa;
+    --violet-soft: rgba(167, 139, 250, 0.14);
+    --teal: #2dd4bf;
+    --cyan: #22d3ee;
+    --orange: #fb923c;
+    --shadow-sm: 0 1px 3px rgba(0,0,0,0.35);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--ink-1); font-size: 13.5px; line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .tnum { font-variant-numeric: tabular-nums; }
+  button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+  button:disabled { opacity: 0.42; cursor: not-allowed; }
+  input { font: inherit; color: inherit; }
+
+  /* Top Horizontal Navigation Shell (Stripe / Mercury pattern) */
+  .topnav {
+    position: sticky; top: 0; z-index: 30;
+    background: var(--sheet); border-bottom: 1px solid var(--border);
+  }
+  .topnav-inner {
+    max-width: 1340px; margin: 0 auto; padding: 0 24px;
+    height: 58px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  }
+  .brand { display: flex; align-items: center; gap: 9px; flex-shrink: 0; white-space: nowrap; }
+  .brand-logo {
+    width: 28px; height: 28px; border-radius: 7px; flex-shrink: 0;
+    background: var(--primary); color: #fff;
+    display: grid; place-items: center; font-weight: 700; font-size: 12px;
+  }
+  .brand-title { font-weight: 700; font-size: 14.5px; letter-spacing: -0.02em; }
+  .brand-env {
+    font-size: 11px; padding: 2px 7px; border-radius: 99px; white-space: nowrap;
+    background: var(--well); color: var(--ink-2); border: 1px solid var(--border);
+  }
+
+  .nav-tabs { display: flex; align-items: center; gap: 2px; height: 58px; flex-shrink: 0; }
+  .nav-tab {
+    height: 58px; padding: 0 11px; font-size: 13px; font-weight: 500; color: var(--ink-2);
+    display: inline-flex; align-items: center; gap: 6px; position: relative; transition: color .14s;
+    white-space: nowrap; flex-shrink: 0;
+  }
+  .nav-tab:hover { color: var(--ink-1); }
+  .nav-tab.active { color: var(--primary); font-weight: 600; }
+  .nav-tab.active::after {
+    content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px;
+    background: var(--primary); border-radius: 2px 2px 0 0;
+  }
+
+  .nav-right { display: flex; align-items: center; gap: 7px; flex-shrink: 0; white-space: nowrap; }
+  .status-chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 99px; font-size: 11.5px; font-weight: 500;
+    border: 1px solid var(--border); background: var(--well); color: var(--ink-2);
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+  .dot-ok { background: var(--emerald); }
+  .dot-violet { background: var(--violet); }
+  .dot-amber { background: var(--amber); }
+
+  /* Buttons & Controls */
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 12px; border-radius: 7px; font-size: 12.5px; font-weight: 500;
+    border: 1px solid var(--border); background: var(--sheet); color: var(--ink-1);
+    box-shadow: var(--shadow-sm); transition: all .14s;
+  }
+  .btn:hover:not(:disabled) { background: var(--hover); border-color: var(--border-strong); }
+  .btn-primary {
+    background: var(--primary); color: #fff; border-color: var(--primary); font-weight: 600;
+  }
+  .btn-primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
+  .btn-soft { background: var(--primary-soft); color: var(--primary); border-color: transparent; box-shadow: none; font-weight: 600; }
+  .btn-violet { background: var(--violet-soft); color: var(--violet); border-color: rgba(124,58,237,0.3); box-shadow: none; font-weight: 600; }
+  .btn-sm { padding: 4px 10px; font-size: 12px; }
+  .btn-xs { padding: 2.5px 8px; font-size: 11.5px; border-radius: 6px; box-shadow: none; }
+
+  .seg {
+    display: inline-flex; padding: 3px; border-radius: 8px;
+    background: var(--well); border: 1px solid var(--border); gap: 2px;
+  }
+  .seg button {
+    padding: 4px 11px; border-radius: 6px; font-size: 12px; font-weight: 500; color: var(--ink-2);
+    transition: all .14s;
+  }
+  .seg button.active {
+    background: var(--sheet); color: var(--ink-1); font-weight: 600; box-shadow: var(--shadow-sm);
+  }
+
+  /* Page Workspace */
+  .page { max-width: 1340px; margin: 0 auto; padding: 24px 24px 44px; display: flex; flex-direction: column; gap: 22px; }
+
+  /* Executive Summary Header (Mercury signature) */
+  .exec-head {
+    display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  }
+  .exec-kicker {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-size: 12px; font-weight: 600; color: var(--emerald); margin-bottom: 4px;
+  }
+  .exec-title { font-size: 22px; font-weight: 700; letter-spacing: -0.025em; }
+  .exec-sub { font-size: 13px; color: var(--ink-2); margin-top: 3px; }
+
+  /* Sparkline KPI Grid */
+  .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .sheet {
+    background: var(--sheet); border: 1px solid var(--border); border-radius: var(--radius);
+    box-shadow: var(--shadow-sm);
+  }
+  .kpi-card { padding: 18px 20px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; }
+  .kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .kpi-label { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+  .kpi-main { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
+  .kpi-num { font-size: 30px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.08; }
+  .kpi-unit { font-size: 13px; font-weight: 500; color: var(--ink-3); margin-left: 3px; }
+  .kpi-bench {
+    padding-top: 10px; border-top: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 11.5px; color: var(--ink-2);
+  }
+
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 600;
+  }
+  .b-ok { background: var(--emerald-soft); color: var(--emerald); }
+  .b-primary { background: var(--primary-soft); color: var(--primary); }
+  .b-amber { background: var(--amber-soft); color: var(--amber); }
+  .b-crimson { background: var(--crimson-soft); color: var(--crimson); }
+  .b-violet { background: var(--violet-soft); color: var(--violet); }
+  .b-neutral { background: var(--well); color: var(--ink-2); }
+
+  /* Section Header inside Sheet */
+  .sheet-head {
+    padding: 15px 20px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  .sheet-title { font-size: 14.5px; font-weight: 700; letter-spacing: -0.015em; }
+  .sheet-sub { font-size: 12px; color: var(--ink-3); margin-top: 2px; }
+  .sheet-body { padding: 18px 20px; }
+
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .grid-policy { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(320px, 1fr); gap: 18px; align-items: start; }
+  .sticky-col { position: sticky; top: 76px; display: flex; flex-direction: column; gap: 16px; }
+
+  /* Attio / Stripe Data Table */
+  .dt { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .dt th {
+    text-align: left; font-size: 11.5px; font-weight: 600; color: var(--ink-3);
+    padding: 10px 18px; border-bottom: 1px solid var(--border); background: var(--well);
+  }
+  .dt td { padding: 12px 18px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  .dt tr:last-child td { border-bottom: none; }
+  .dt tbody tr { transition: background .12s; }
+  .dt tbody tr:hover td { background: var(--hover); }
+
+  .meter { height: 6px; border-radius: 99px; background: var(--well); overflow: hidden; }
+  .meter-fill { height: 100%; border-radius: 99px; transition: width .35s ease; }
+
+  /* Policy Mode Cards */
+  .mode-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .mode-card {
+    text-align: left; padding: 14px 16px; border-radius: 9px;
+    border: 1.5px solid var(--border); background: var(--sheet); transition: all .15s;
+  }
+  .mode-card:hover { border-color: var(--border-strong); background: var(--well); }
+  .mode-card.active { border-color: var(--primary); background: var(--primary-soft); }
+  .mode-card-title { font-size: 13.5px; font-weight: 700; display: flex; align-items: center; justify-content: space-between; }
+  .mode-card-desc { font-size: 11.5px; color: var(--ink-2); margin-top: 4px; line-height: 1.45; }
+
+  /* Channel Pills */
+  .ch-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  .ch-pill {
+    padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--sheet); display: flex; align-items: center; gap: 8px; font-size: 12px;
+    transition: all .12s;
+  }
+  .ch-pill:hover { border-color: var(--border-strong); }
+  .ch-pill.active { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+
+  .inp {
+    padding: 5px 9px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--sheet); font-size: 12.5px; font-weight: 600; outline: none;
+  }
+  .inp:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+  .inp-num { width: 76px; text-align: right; }
+
+  /* Vote Bars */
+  .vote-item { display: flex; flex-direction: column; gap: 4px; }
+  .vote-top { display: flex; justify-content: space-between; font-size: 12px; }
+
+  /* LED Lamp */
+  @keyframes led-blink { 0%,49%{opacity:1} 50%,100%{opacity:0.08} }
+  @keyframes led-bicolor {
+    0%,46%{ background:#059669; box-shadow: 0 0 10px rgba(5,150,105,0.75); }
+    50%,96%{ background:#dc2626; box-shadow: 0 0 10px rgba(220,38,38,0.75); }
+    100%{ background:#059669; box-shadow: 0 0 10px rgba(5,150,105,0.75); }
+  }
+  @keyframes led-hdd { 0%,20%{opacity:.95} 26%{opacity:.3} 35%,55%{opacity:1} 62%{opacity:.35} 74%,100%{opacity:.95} }
+  .lamp { width: 11px; height: 11px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+  .lamp.lg { width: 18px; height: 18px; }
+  .lamp.blink { animation: led-blink infinite; }
+  .lamp.bicolor { animation: led-bicolor 1000ms infinite; }
+  .lamp.hdd-act { animation: led-hdd 2.3s ease-in-out infinite; }
+
+  .switch {
+    width: 36px; height: 20px; border-radius: 99px; background: var(--well);
+    border: 1px solid var(--border-strong); position: relative; transition: all .15s;
+  }
+  .switch::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;
+    border-radius: 50%; background: var(--ink-3); transition: transform .15s, background .15s;
+  }
+  .switch.on { background: var(--primary); border-color: var(--primary); }
+  .switch.on::after { transform: translateX(16px); background: #fff; }
+
+  .range { accent-color: var(--primary); cursor: pointer; }
+  .range-v { accent-color: var(--violet); cursor: pointer; }
+
+  .toast {
+    position: fixed; bottom: 22px; right: 22px; z-index: 60;
+    background: var(--ink-1); color: var(--sheet); padding: 10px 16px;
+    border-radius: 8px; font-size: 12.5px; font-weight: 500;
+    opacity: 0; transform: translateY(8px); pointer-events: none; transition: all .2s;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  @media (max-width: 1120px) {
+    .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+    .grid-policy, .grid-2 { grid-template-columns: 1fr; }
+    .sticky-col { position: static; }
+    .mode-cards { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 760px) {
+    .topnav-inner { height: auto; padding: 10px 14px; flex-wrap: wrap; }
+    .nav-tabs { order: 3; width: 100%; height: 42px; overflow-x: auto; }
+    .nav-tab { height: 42px; padding: 0 10px; white-space: nowrap; }
+    .kpi-grid { grid-template-columns: 1fr; }
+    .page { padding: 16px 14px 36px; }
+  }
+</style>
+</head>
+<body>
+<header class="topnav">
+  <div class="topnav-inner">
+    <div class="brand">
+      <div class="brand-logo mono">Q8</div>
+      <div>
+        <div class="brand-title">Q8528Board</div>
+      </div>
+      <span class="brand-env mono">TS-466C · MOCK</span>
+    </div>
+
+    <nav class="nav-tabs" aria-label="主导航">
+      <button type="button" class="nav-tab active" data-view="overview">监控概览</button>
+      <button type="button" class="nav-tab" data-view="fan">温控策略</button>
+      <button type="button" class="nav-tab" data-view="leds">面板灯光</button>
+      <button type="button" class="nav-tab" data-view="hardware">硬件规格</button>
+      <button type="button" class="nav-tab" data-view="logs">运行日志</button>
+    </nav>
+
+    <div class="nav-right">
+      <button type="button" class="status-chip tnum" id="topTestChip" style="display:none;color:var(--violet);border-color:rgba(124,58,237,0.35);background:var(--violet-soft);cursor:pointer;"></button>
+      <span class="status-chip tnum"><span class="dot dot-ok"></span><span class="mono" id="topQuickVal">-- RPM</span></span>
+      <button type="button" class="btn btn-sm" id="topNightBtn">☾ 熄灯</button>
+      <button type="button" class="btn btn-sm" id="themeToggleBtn">☾ 暗</button>
+      <a href="./index.html" class="btn btn-sm" style="text-decoration:none;color:var(--ink-2);">← 方案</a>
+    </div>
+  </div>
+</header>
+
+<main class="page" id="appRoot"></main>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const CAL = [
+    { pwm: 76, rpm: 900 }, { pwm: 100, rpm: 1168 }, { pwm: 130, rpm: 1464 },
+    { pwm: 160, rpm: 1749 }, { pwm: 200, rpm: 2102 }, { pwm: 230, rpm: 2332 }, { pwm: 255, rpm: 2500 }
+  ];
+  const RAW_CAL = [
+    { pwm: 40, rpm: 899 }, { pwm: 60, rpm: 691 }, { pwm: 76, rpm: 877 }, { pwm: 100, rpm: 1168 },
+    { pwm: 130, rpm: 1464 }, { pwm: 160, rpm: 1749 }, { pwm: 200, rpm: 2102 }, { pwm: 230, rpm: 2332 }, { pwm: 255, rpm: 2506 }
+  ];
+  const CHANNELS = [
+    { key: 'cpu_pkg', confKey: 'CURVE_CPU_PKG', label: 'CPU 封装', short: 'CPU 封装', desc: 'coretemp temp1_input', color: '#2563eb' },
+    { key: 'sys', confKey: 'CURVE_SYS', label: '主板 SYS', short: '主板', desc: 'qnap8528 temp1_input', color: '#d97706' },
+    { key: 'cpu_max', confKey: 'CURVE_CPU_MAX', label: 'CPU 最高核', short: 'CPU 核', desc: 'coretemp temp2~5 最大值', color: '#0891b2' },
+    { key: 'case', confKey: 'CURVE_CASE', label: '机箱 CASE', short: '机箱', desc: 'qnap8528 temp6_input', color: '#7c3aed' },
+    { key: 'hdd_max', confKey: 'CURVE_HDD_MAX', label: '机械盘最高', short: 'HDD', desc: 'SATA 机械盘（不唤醒休眠盘）', color: '#dc2626' },
+    { key: 'nvme_max', confKey: 'CURVE_NVME_MAX', label: 'NVMe 最高', short: 'NVMe', desc: 'NVMe SSD hwmon 最高温', color: '#0d9488' }
+  ];
+
+  function rpmToPwm(rpm) {
+    if (rpm <= CAL[0].rpm) return CAL[0].pwm;
+    const l = CAL[CAL.length - 1];
+    if (rpm >= l.rpm) return l.pwm;
+    for (let i = 0; i < CAL.length - 1; i++) {
+      const a = CAL[i], b = CAL[i+1];
+      if (rpm >= a.rpm && rpm <= b.rpm) return Math.round(a.pwm + ((rpm - a.rpm)/(b.rpm - a.rpm))*(b.pwm - a.pwm));
+    }
+    return l.pwm;
+  }
+  function pwmToRpm(pwm) {
+    if (pwm <= CAL[0].pwm) return CAL[0].rpm;
+    const l = CAL[CAL.length - 1];
+    if (pwm >= l.pwm) return l.rpm;
+    for (let i = 0; i < CAL.length - 1; i++) {
+      const a = CAL[i], b = CAL[i+1];
+      if (pwm >= a.pwm && pwm <= b.pwm) return Math.round(a.rpm + ((pwm - a.pwm)/(b.pwm - a.pwm))*(b.rpm - a.rpm));
+    }
+    return l.rpm;
+  }
+  function evalCurve(pts, t) {
+    if (!pts?.length || t == null) return 0;
+    if (t < pts[0].temp) return 0;
+    const l = pts[pts.length - 1];
+    if (t >= l.temp) return l.pwm;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i+1];
+      if (t >= a.temp && t <= b.temp) return Math.round(a.pwm + ((t - a.temp)/Math.max(1, b.temp-a.temp))*(b.pwm - a.pwm));
+    }
+    return l.pwm;
+  }
+  function evalAll(cfg, temps) {
+    const per = {}; let maxPwm = 0, dom = null;
+    for (const c of CHANNELS) {
+      const p = evalCurve(cfg.curves[c.key], temps[c.key]);
+      per[c.key] = p;
+      if (p > maxPwm) { maxPwm = p; dom = c.key; }
+    }
+    return { per, dom, rawMax: maxPwm, target: Math.max(40, Math.min(cfg.max_pwm, Math.max(cfg.min_pwm, maxPwm))) };
+  }
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const fmtTime = (ts) => new Date(ts).toLocaleTimeString('zh-CN', { hour12: false });
+  const pwmPct = (p) => Math.round((p / 255) * 1000) / 10;
+
+  const defaultCfg = {
+    mode: 'auto', fixed_pwm: 120, interval: 5, disk_interval: 60,
+    min_pwm: 76, max_pwm: 255, down_step: 8, hysteresis: 4,
+    curves: {
+      cpu_pkg: [{ temp: 60, pwm: 76 }, { temp: 70, pwm: 116 }, { temp: 80, pwm: 166 }, { temp: 90, pwm: 226 }, { temp: 95, pwm: 255 }],
+      sys: [{ temp: 48, pwm: 145 }, { temp: 55, pwm: 210 }],
+      cpu_max: [], case: [], hdd_max: [], nvme_max: []
+    }
+  };
+
+  const state = {
+    view: 'overview', dark: false, isDragging: false, justDragged: false, tick: 0,
+    history: [], windowSec: 900, paused: false, frozen: null, hoverIdx: null,
+    series: { cpu_pkg: true, sys: true, case: true, hdd_max: true, nvme_max: true },
+    diskFilter: 'all', diskRefreshing: false,
+    disks: [
+      { device: 'sata1', bay: 'HDD 1', ledId: 'hdd1', kind: 'hdd', model: 'WD Red Plus 8TB (WD80EFZZ)', temp: 36.2, standby: false, source: 'drivetemp' },
+      { device: 'sata2', bay: 'HDD 2', ledId: 'hdd2', kind: 'hdd', model: 'WD Red Plus 8TB (WD80EFZZ)', temp: 37.8, standby: false, source: 'drivetemp' },
+      { device: 'sata3', bay: 'HDD 3', ledId: 'hdd3', kind: 'hdd', model: 'Seagate IronWolf 8TB (ST8000VN004)', temp: null, standby: true, source: 'smartctl -n standby' },
+      { device: 'sata4', bay: 'HDD 4', ledId: 'hdd4', kind: 'hdd', model: 'Seagate IronWolf 8TB (ST8000VN004)', temp: 35.1, standby: false, source: 'drivetemp' },
+      { device: 'nvme0n1', bay: 'M.2 Slot 1', ledId: 'm2ssd1', kind: 'nvme', model: 'Samsung 980 PRO 1TB NVMe', temp: 44.3, standby: false, source: 'nvme hwmon' },
+      { device: 'nvme1n1', bay: 'M.2 Slot 2', ledId: 'm2ssd2', kind: 'nvme', model: 'WD Black SN850X 2TB NVMe', temp: 46.8, standby: false, source: 'nvme hwmon' }
+    ],
+    savedCfg: clone(defaultCfg), draftCfg: clone(defaultCfg),
+    unit: 'rpm', activeChannel: 'cpu_pkg', stashed: {}, currentPwm: 100,
+    testDuration: 30, customTestRpm: 1500, showCal: false,
+    fanTest: { active: false, phase: 'idle', targetRpm: 1500, targetPwm: 134, label: '', expiresAt: 0, duration: 30 },
+    reload: { status: 'idle', elapsed: 0, lines: [], expanded: false },
+    leds: {
+      panelBrightness: 80, lastNonZero: 80, nightMode: false, coldBoot: true, selectedId: 'status',
+      items: [
+        { id: 'status', node: 'qnap8528::status', label: '系统状态灯', kind: 'status', mode: 'green', modes: ['off','green','green_blink','red','red_blink','bicolor_blink'], delay: 628, hwMs: 628, desc: '双色状态灯，默认 628ms 走 EC 硬件闪烁，支持软件自定义频率与红绿交替' },
+        { id: 'usb', node: 'qnap8528::usb', label: '前置 USB 拷贝灯', kind: 'usb', mode: 'off', modes: ['off','blue','blue_blink'], delay: 376, hwMs: 376, desc: '前面板 USB 一键拷贝蓝灯，硬件闪烁 376ms' },
+        { id: 'hdd1', node: 'qnap8528::hdd1', label: 'HDD 1 盘位灯', kind: 'hdd', mode: 'off', modes: ['off','red','locate'], delay: 110, hwMs: 110, desc: '未覆写红灯时由 SBR00 背板直控随读写绿闪；定位支持 110ms 硬件红闪' },
+        { id: 'hdd2', node: 'qnap8528::hdd2', label: 'HDD 2 盘位灯', kind: 'hdd', mode: 'off', modes: ['off','red','locate'], delay: 110, hwMs: 110, desc: 'Bay 2 · WD Red Plus 8TB' },
+        { id: 'hdd3', node: 'qnap8528::hdd3', label: 'HDD 3 盘位灯', kind: 'hdd', mode: 'off', modes: ['off','red','locate'], delay: 110, hwMs: 110, desc: 'Bay 3 · Seagate IronWolf 8TB (当前休眠)' },
+        { id: 'hdd4', node: 'qnap8528::hdd4', label: 'HDD 4 盘位灯', kind: 'hdd', mode: 'off', modes: ['off','red','locate'], delay: 110, hwMs: 110, desc: 'Bay 4 · Seagate IronWolf 8TB' },
+        { id: 'm2ssd1', node: 'qnap8528::m2ssd1', label: 'M.2 SSD 1 指示灯', kind: 'm2ssd', mode: 'green', modes: ['off','green','green_blink','red','locate'], delay: 110, hwMs: 110, desc: 'EC 同时接管绿色活动灯与红色故障/定位灯' },
+        { id: 'm2ssd2', node: 'qnap8528::m2ssd2', label: 'M.2 SSD 2 指示灯', kind: 'm2ssd', mode: 'green', modes: ['off','green','green_blink','red','locate'], delay: 110, hwMs: 110, desc: 'Slot 2 · WD Black SN850X 2TB' }
+      ]
+    },
+    hw: {
+      fw: 'Q095AR12', cpld: '0x02', loadedAt: Date.now() - 1200000, refreshing: false,
+      groups: [
+        { title: '主板规格 (Mainboard VPD)', rows: [['主板型号','mainboard_model','SAQ94'],['主板名称','mainboard_name','TS-466C'],['供应商','mainboard_vendor','QNAP'],['制造商','mainboard_manufacturer','QNAP Systems'],['序列号','mainboard_serial','Q238B04192'],['生产日期','mainboard_date','2023-08-15']] },
+        { title: '背板与机箱 (Backplane & Enclosure VPD)', rows: [['背板型号','backplane_model','SBR00'],['背板名称','backplane_name','4-Bay SATA Backplane'],['背板序列号','backplane_serial','BP238A1044'],['背板生产日期','backplane_date','2023-08-10'],['机箱代号','enclosure_nickname','TS-466C'],['机箱序列号','enclosure_serial','Q238C00466']] }
+      ],
+      caps: [
+        ['CPU 温度传感器', 'coretemp', 'temp1_input ~ temp5_input', true],
+        ['EC 硬件传感器', 'qnap8528 hwmon', 'fan1_input / pwm1 / temp1 / temp6', true],
+        ['风扇故障与控制权', 'hwmon safety', 'fan1_fault / pwm1_enable', true],
+        ['CPU 过热降频计数', 'thermal_throttle', 'package_throttle_count', true],
+        ['fan.conf 配置可写', 'bind-mount inode', '/host/config/fan.conf (原地覆写)', true],
+        ['宿主机温控日志', 'read-only dir', '/host/tmp/qnap8528_fan.log', true],
+        ['LED 目录并行挂载', 'isolated rw', '/host/leds:rw (与 pwm1 隔离)', true],
+        ['硬盘测温与休眠保护', 'multi-source', 'drivetemp + nvme + smartctl (60s)', true]
+      ]
+    },
+    logs: [], logLevel: 'ALL', logLimit: 100, logQuery: '', logFollow: true
+  };
+
+  function sample(ts, i) {
+    const sec = i * 10;
+    const w = Math.sin(sec / 105) * 7.6 + Math.sin(sec / 33) * 2.0;
+    const cpu_pkg = +(63.4 + w).toFixed(1);
+    const cores = [-2.0, 0.5, -0.6, -2.4].map((o, k) => +(cpu_pkg + o + Math.cos(sec/24 + k)*0.4).toFixed(1));
+    const temps = {
+      cpu_pkg, cpu_cores: cores, cpu_max: Math.max(...cores),
+      sys: +(41.4 + w * 0.30).toFixed(1), case: +(35.5 + w * 0.16).toFixed(1),
+      hdd_max: +(37.6 + Math.sin(sec/220)*0.7).toFixed(1), nvme_max: +(46.4 + Math.sin(sec/130)*1.3).toFixed(1)
+    };
+    let targetPwm = state.fanTest.active && state.fanTest.phase !== 'waiting_host' ? state.fanTest.targetPwm
+      : state.savedCfg.mode === 'fixed' ? state.savedCfg.fixed_pwm
+      : state.savedCfg.mode === 'ec' ? Math.max(76, Math.min(220, Math.round(70 + Math.max(0, cpu_pkg-45)*2.5)))
+      : evalAll(state.savedCfg, temps).target;
+    state.currentPwm = targetPwm >= state.currentPwm ? targetPwm : Math.max(targetPwm, state.currentPwm - state.savedCfg.down_step);
+    const pwm = state.currentPwm, rpm = pwmToRpm(pwm) + Math.round(Math.sin(sec/11)*6);
+    const cpuPct = +Math.max(5, Math.min(94, 37 + w*3.2 + Math.sin(sec/18)*8)).toFixed(1);
+    const memPct = +(44.8 + Math.sin(sec/160)*4.2).toFixed(1);
+    const read = +Math.max(0, 46 + Math.sin(sec/44)*32 + Math.cos(sec/16)*12).toFixed(1);
+    const write = +Math.max(0, 23 + Math.cos(sec/50)*19 + Math.sin(sec/19)*9).toFixed(1);
+    return { ts, temps, fan: { rpm, pwm, pct: pwmPct(pwm), enable: state.savedCfg.mode==='ec'?2:1, fault: false }, throttle: 0, sys: { cpuPct, memPct, memUsed: Math.round(8192*memPct/100), read, write } };
+  }
+
+  const t0 = Date.now();
+  for (let i = 0; i < 90; i++) state.history.push(sample(t0 - (89-i)*10000, i));
+  state.tick = 90;
+
+  function addLog(level, msg, offsetMs = 0) {
+    state.logs.push({ ts: Date.now() - offsetMs, level, msg });
+    if (state.logs.length > 500) state.logs.shift();
+  }
+  addLog('INFO', 'qnap8528 fan_ctrl.sh started (hwmon=hwmon2, coretemp=hwmon1)', 180000);
+  addLog('INFO', 'loaded /usr/local/qnap8528/fan.conf: MODE=auto MIN_PWM=76 MAX_PWM=255 INTERVAL=5 HYSTERESIS=4', 175000);
+  addLog('INFO', 'Synced fan.conf to /volume1/Backup/qnap8528/fan.conf', 174000);
+  addLog('STATE', 'mode=auto cpu_pkg=61.4C sys=40.8C case=35.1C hdd_max=37.4C target_pwm=82 applied_pwm=82 rpm=968', 120000);
+  addLog('STATE', 'mode=auto cpu_pkg=66.8C sys=42.2C case=35.9C hdd_max=37.7C target_pwm=103 applied_pwm=103 rpm=1198', 60000);
+  addLog('STATE', 'mode=auto cpu_pkg=64.2C sys=41.5C case=35.6C hdd_max=37.8C target_pwm=93 applied_pwm=95 rpm=1112', 15000);
+
+  const cur = () => state.history[state.history.length - 1];
+  const isDirty = () => JSON.stringify(state.savedCfg) !== JSON.stringify(state.draftCfg);
+  function toast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg; el.classList.add('show');
+    clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 2200);
+  }
+
+  function toggleNight() {
+    const L = state.leds;
+    L.nightMode = !L.nightMode;
+    if (L.nightMode) { if (L.panelBrightness > 0) L.lastNonZero = L.panelBrightness; L.panelBrightness = 0; toast('已切换至夜间熄灯 (0%)'); }
+    else { L.panelBrightness = L.lastNonZero || 80; toast(`已恢复前面板亮度 (${L.panelBrightness}%)`); }
+    updateTop(); render();
+  }
+
+  function startTest(rpm, label) {
+    rpm = Math.max(900, Math.min(2500, Math.round(rpm/10)*10));
+    const pwm = rpmToPwm(rpm);
+    state.customTestRpm = rpm;
+    state.fanTest = { active: true, phase: 'waiting_host', targetRpm: rpm, targetPwm: pwm, label: label || `${rpm} RPM`, expiresAt: 0, duration: state.testDuration };
+    addLog('TEST', `acoustic test requested: ${rpm} RPM (PWM ${pwm}) duration=${state.testDuration}s`);
+    toast(`开始临时试速 ${rpm} RPM`);
+    updateTop(); render();
+    clearTimeout(state._t1); clearTimeout(state._t2);
+    state._t1 = setTimeout(() => { if (!state.fanTest.active) return; state.fanTest.phase = 'ramping'; addLog('RELOAD', `temporary override MODE=fixed FIXED_PWM=${pwm}`); updateTop(); render(); }, 1300);
+    state._t2 = setTimeout(() => { if (!state.fanTest.active) return; state.fanTest.phase = 'running'; state.fanTest.expiresAt = Date.now() + state.fanTest.duration*1000; updateTop(); render(); }, 2800);
+  }
+  function stopTest(auto = false) {
+    clearTimeout(state._t1); clearTimeout(state._t2);
+    if (!state.fanTest.active) return;
+    state.fanTest.active = false; state.fanTest.phase = 'idle';
+    addLog('RELOAD', `restored original fan.conf (MODE=${state.savedCfg.mode})`);
+    toast(auto ? '试速结束，已自动恢复原温控策略' : '已停止试速并恢复原配置');
+    updateTop(); render();
+  }
+  function saveConfig() {
+    state.savedCfg = clone(state.draftCfg);
+    const start = Date.now();
+    state.reload = { status: 'waiting', elapsed: 0.3, lines: [], expanded: false };
+    render();
+    setTimeout(() => {
+      const m1 = `fan.conf mtime changed, validating schema...`;
+      const m2 = `Loaded fan.conf: MODE=${state.savedCfg.mode} MIN_PWM=${state.savedCfg.min_pwm} MAX_PWM=${state.savedCfg.max_pwm} HYSTERESIS=${state.savedCfg.hysteresis}`;
+      const m3 = `Synced fan.conf to /volume1/Backup/qnap8528/fan.conf`;
+      addLog('RELOAD', m1); addLog('RELOAD', m2); addLog('INFO', m3);
+      state.reload = { status: 'confirmed', elapsed: +((Date.now()-start)/1000).toFixed(1), lines: [m1, m2, m3], expanded: false };
+      toast('温控策略已保存并由宿主机热加载确认');
+      render();
+    }, 1450);
+  }
+
+  function sparkline(values, color, minV, maxV) {
+    const w = 92, h = 34, pts = values.slice(-30);
+    const lo = minV ?? Math.min(...pts) - 1, hi = maxV ?? Math.max(...pts) + 1;
+    const coords = pts.map((v, i) => `${((i/(pts.length-1))*w).toFixed(1)},${(h - 3 - ((v-lo)/Math.max(1,hi-lo))*(h-6)).toFixed(1)}`).join(' ');
+    const area = `0,${h} ${coords} ${w},${h}`;
+    return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="flex-shrink:0;overflow:visible;">
+      <polygon points="${area}" fill="${color}" fill-opacity="0.10"/>
+      <polyline fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" points="${coords}"/>
+    </svg>`;
+  }
+
+  function lampHtml(it, lg = false) {
+    const pb = state.leds.panelBrightness, frac = pb / 100;
+    const cls = lg ? 'lamp lg' : 'lamp';
+    const attr = `data-lamp-id="${it.id}" data-lamp-lg="${lg ? '1' : '0'}"`;
+    if (pb === 0) return `<span ${attr} class="${cls}" style="background:rgba(148,163,184,0.28);border:1px solid rgba(148,163,184,0.45)"></span>`;
+    if (it.kind === 'hdd' && it.mode === 'off') {
+      return `<span ${attr} class="${cls} hdd-act" style="background:rgba(5,150,105,${(0.25+frac*0.75).toFixed(2)});box-shadow:0 0 ${(8*frac).toFixed(1)}px rgba(5,150,105,${(0.55*frac).toFixed(2)})"></span>`;
+    }
+    if (it.mode === 'off') return `<span ${attr} class="${cls}" style="background:rgba(148,163,184,0.25);border:1px solid rgba(148,163,184,0.45)"></span>`;
+    if (it.mode === 'bicolor_blink') return `<span ${attr} class="${cls} bicolor" style="opacity:${(0.25+frac*0.75).toFixed(2)}"></span>`;
+    const blink = ['green_blink','red_blink','blue_blink','locate'].includes(it.mode);
+    const rgb = it.mode.startsWith('green') ? '5,150,105' : it.mode.startsWith('blue') ? '37,99,235' : '220,38,38';
+    return `<span ${attr} class="${cls} ${blink?'blink':''}" style="${blink?`animation-duration:${it.delay*2}ms;`:''}background:rgba(${rgb},${(0.25+frac*0.75).toFixed(2)});box-shadow:0 0 ${(9*frac).toFixed(1)}px rgba(${rgb},${(0.6*frac).toFixed(2)})"></span>`;
+  }
+  function syncLampsInPlace() {
+    document.querySelectorAll('[data-lamp-id]').forEach(el => {
+      const it = state.leds.items.find(x => x.id === el.dataset.lampId);
+      if (it) el.outerHTML = lampHtml(it, el.dataset.lampLg === '1');
+    });
+  }
+  function modeLabel(it, m) {
+    if (it.kind === 'hdd' && m === 'off') return '硬件默认 (读写绿闪)';
+    return ({ off:'熄灭', green:'绿常亮', green_blink:'绿闪', red:'红常亮', red_blink:'红闪', bicolor_blink:'红绿交替', blue:'蓝常亮', blue_blink:'蓝闪', locate:'红闪定位' })[m] || m;
+  }
+
+  // ===== View 1: Overview (Stripe / Mercury Data-driven) =====
+  function renderOverview() {
+    const c = cur(), hist = state.history;
+    const ev = evalAll(state.savedCfg, c.temps);
+    const domCh = CHANNELS.find(x => x.key === ev.dom);
+    const rpmVals = hist.map(p => p.fan.rpm), cpuVals = hist.map(p => p.temps.cpu_pkg), sysVals = hist.map(p => p.temps.sys), loadVals = hist.map(p => p.sys.cpuPct);
+    const avgRpm = Math.round(rpmVals.reduce((a,b)=>a+b,0)/rpmVals.length);
+    const maxRpm = Math.max(...rpmVals);
+    const headroom = (85 - c.temps.cpu_pkg).toFixed(1);
+    const memGB = (c.sys.memUsed/1024).toFixed(1);
+
+    // Charts
+    const src = state.paused && state.frozen ? state.frozen : state.history;
+    const pts = src.filter(p => p.ts >= src[src.length-1].ts - state.windowSec*1000);
+    const W = 1220, P = { l: 48, r: 22, t: 14, b: 26 }, PW = W - P.l - P.r;
+    const xAt = (i) => P.l + (pts.length<=1 ? PW : (i/(pts.length-1))*PW);
+    const H1 = 195, PH1 = H1 - P.t - P.b;
+    const yT = (v) => P.t + PH1 - (Math.max(0, Math.min(1, (v - 25)/70))*PH1);
+    const H2 = 126, PH2 = H2 - P.t - P.b;
+    const yR = (v) => P.t + PH2 - (Math.max(0, Math.min(1, (v - 600)/2000))*PH2);
+    const poly = (fn, yFn) => pts.map((p,i)=>`${xAt(i).toFixed(1)},${yFn(fn(p)).toFixed(1)}`).join(' ');
+    const hi = state.hoverIdx != null ? Math.min(pts.length-1, Math.max(0, state.hoverIdx)) : null;
+    const hp = hi != null ? pts[hi] : pts[pts.length-1];
+    const hx = hi != null ? xAt(hi) : null;
+    const xTicks = [0, 0.2, 0.4, 0.6, 0.8, 1].map(f => { const idx = Math.round(f*(pts.length-1)); return { x: xAt(idx), lbl: fmtTime(pts[idx].ts).slice(0,5) }; });
+
+    // Twin workload charts
+    const WS = 590, PWS = WS - 44 - 16, HS = 148, PHS = HS - 14 - 24;
+    const xS = (i) => 44 + (pts.length<=1 ? PWS : (i/(pts.length-1))*PWS);
+    const yPct = (v) => 14 + PHS - (v/100)*PHS;
+    const maxIo = Math.max(80, Math.ceil(Math.max(...pts.map(p=>Math.max(p.sys.read,p.sys.write)))/20)*20);
+    const yIo = (v) => 14 + PHS - (v/maxIo)*PHS;
+    const polyS = (fn, yFn) => pts.map((p,i)=>`${xS(i).toFixed(1)},${yFn(fn(p)).toFixed(1)}`).join(' ');
+
+    const filteredDisks = state.disks.filter(d =>
+      state.diskFilter === 'all' ? true :
+      state.diskFilter === 'hdd' ? d.kind === 'hdd' :
+      state.diskFilter === 'nvme' ? d.kind === 'nvme' :
+      state.diskFilter === 'active' ? !d.standby : d.standby
+    );
+
+    const minR = pwmToRpm(state.savedCfg.min_pwm), maxR = pwmToRpm(state.savedCfg.max_pwm);
+
+    return `
+      <!-- Executive Health Summary -->
+      <section class="exec-head">
+        <div>
+          <div class="exec-kicker"><span class="dot dot-ok"></span>散热系统运行健康 · 零过热降频 · 脚本接管 (${state.savedCfg.mode})</div>
+          <h1 class="exec-title">TS-466C 实时硬件与散热总览</h1>
+          <p class="exec-sub">当前由 <strong>${domCh ? domCh.label : '下限保底'}</strong> 主导调速，预测目标 <span class="mono tnum">${pwmToRpm(ev.target)} RPM</span>；1 块 SATA 机械盘处于休眠免唤醒状态。</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-violet" id="ovTestBtn">▶ 临时听噪试速</button>
+          <button type="button" class="btn btn-primary" data-goto="fan">配置温控曲线 →</button>
+        </div>
+      </section>
+
+      <!-- 4-Column Sparkline KPI Cards with 15m Benchmarks -->
+      <section class="kpi-grid">
+        <article class="sheet kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-label">机箱风扇转速 (fan1)</span>
+            <span class="badge b-ok">正常 · enable=${c.fan.enable}</span>
+          </div>
+          <div class="kpi-main">
+            <div><span class="kpi-num mono tnum">${c.fan.rpm.toLocaleString()}</span><span class="kpi-unit">RPM</span></div>
+            ${sparkline(rpmVals, '#059669', 800, 2200)}
+          </div>
+          <div class="kpi-bench mono tnum">
+            <span>PWM ${c.fan.pwm} (${c.fan.pct}%)</span>
+            <span>15m 均 ${avgRpm} · 峰 ${maxRpm}</span>
+          </div>
+        </article>
+
+        <article class="sheet kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-label">CPU 封装温度</span>
+            <span class="badge ${c.temps.cpu_pkg>=70?'b-amber':'b-primary'}">余量 ${headroom}°C</span>
+          </div>
+          <div class="kpi-main">
+            <div><span class="kpi-num mono tnum">${c.temps.cpu_pkg.toFixed(1)}</span><span class="kpi-unit">°C</span></div>
+            ${sparkline(cpuVals, '#2563eb', 45, 90)}
+          </div>
+          <div class="kpi-bench mono tnum">
+            <span>4核: ${c.temps.cpu_cores.map((v,i)=>`C${i}:${Math.round(v)}°`).join(' ')}</span>
+          </div>
+        </article>
+
+        <article class="sheet kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-label">主板 SYS / 机箱 CASE</span>
+            <span class="badge b-neutral">qnap8528 EC</span>
+          </div>
+          <div class="kpi-main">
+            <div style="white-space:nowrap;">
+              <span class="kpi-num mono tnum" style="font-size:22px;">${c.temps.sys.toFixed(1)}°</span>
+              <span style="color:var(--ink-3);margin:0 3px;">/</span>
+              <span class="kpi-num mono tnum" style="font-size:22px;color:var(--ink-2)">${c.temps.case.toFixed(1)}°</span>
+            </div>
+            ${sparkline(sysVals, '#d97706', 32, 55)}
+          </div>
+          <div class="kpi-bench mono tnum">
+            <span>HDD 峰 ${c.temps.hdd_max}°C</span>
+            <span>NVMe 峰 ${c.temps.nvme_max}°C</span>
+          </div>
+        </article>
+
+        <article class="sheet kpi-card">
+          <div class="kpi-top">
+            <span class="kpi-label">主机负载与存储吞吐</span>
+            <span class="badge b-neutral mono tnum">${memGB} / 8.0 GB</span>
+          </div>
+          <div class="kpi-main">
+            <div><span class="kpi-num mono tnum">${c.sys.cpuPct.toFixed(0)}</span><span class="kpi-unit">% CPU</span></div>
+            ${sparkline(loadVals, '#7c3aed', 0, 100)}
+          </div>
+          <div class="kpi-bench mono tnum">
+            <span style="color:var(--cyan)">读 ${c.sys.read} MB/s</span>
+            <span style="color:var(--orange)">写 ${c.sys.write} MB/s</span>
+          </div>
+        </article>
+      </section>
+
+      <!-- Thermal & Fan Correlation Analytical Sheet -->
+      <section class="sheet">
+        <div class="sheet-head">
+          <div>
+            <div class="sheet-title">温度与风扇响应相关性分析</div>
+            <div class="sheet-sub">上下严格对齐单轴视图 · 淡色区域标注热警戒阈值与安全转速区间 · 鼠标悬停任意时间点对比</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div class="seg">
+              <button type="button" data-win="300" class="${state.windowSec===300?'active':''}">近 5 分钟</button>
+              <button type="button" data-win="900" class="${state.windowSec===900?'active':''}">近 15 分钟</button>
+            </div>
+            <button type="button" class="btn btn-sm" id="pauseBtn">${state.paused ? '▶ 恢复滚动' : '❚❚ 冻结曲线'}</button>
+          </div>
+        </div>
+
+        <!-- Unified Inspection Bar -->
+        <div style="padding:10px 20px;background:var(--well);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;font-size:12px;" class="mono tnum">
+          <span style="font-weight:600;color:var(--ink-1);">${hi!=null ? '采样时刻 ' + fmtTime(hp.ts) : '最新采样 ' + fmtTime(hp.ts)}</span>
+          <div style="display:flex;flex-wrap:wrap;gap:14px;">
+            <span style="color:#2563eb;font-weight:600;">CPU 封装 ${hp.temps.cpu_pkg}°C</span>
+            <span style="color:#d97706;">主板 SYS ${hp.temps.sys}°C</span>
+            <span style="color:#7c3aed;">机箱 ${hp.temps.case}°C</span>
+            <span style="color:#dc2626;">HDD ${hp.temps.hdd_max}°C</span>
+            <span style="color:#0d9488;">NVMe ${hp.temps.nvme_max}°C</span>
+            <span style="color:#059669;font-weight:600;">风扇 ${hp.fan.rpm} RPM (PWM ${hp.fan.pwm})</span>
+          </div>
+        </div>
+
+        <div class="sheet-body" style="display:flex;flex-direction:column;gap:12px;">
+          <!-- Series filter pills -->
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+            <span style="font-size:12px;font-weight:600;color:var(--ink-2);">A. 各通道温度 (°C)</span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${[['cpu_pkg','CPU 封装','#2563eb'],['sys','主板 SYS','#d97706'],['case','机箱 CASE','#7c3aed'],['hdd_max','HDD 最高','#dc2626'],['nvme_max','NVMe 最高','#0d9488']].map(([k,l,col])=>`
+                <button type="button" data-ser="${k}" class="btn btn-xs" style="${state.series[k]?`border-color:${col};color:${col};background:var(--sheet)`:'opacity:0.45'}">
+                  <span style="width:8px;height:8px;border-radius:2px;background:${col};display:inline-block;"></span>${l}
+                </button>`).join('')}
+            </div>
+          </div>
+
+          <svg class="corr-svg" viewBox="0 0 ${W} ${H1}" style="width:100%;height:auto;display:block;cursor:crosshair;">
+            <!-- Warm & Danger reference bands -->
+            <rect x="${P.l}" y="${P.t}" width="${PW}" height="${yT(85)-P.t}" fill="rgba(220,38,38,0.06)"/>
+            <rect x="${P.l}" y="${yT(85)}" width="${PW}" height="${yT(70)-yT(85)}" fill="rgba(217,119,6,0.05)"/>
+            <text x="${W-P.r-6}" y="${yT(85)-4}" text-anchor="end" font-size="10" fill="var(--crimson)" opacity="0.8">85°C 过热警戒区</text>
+            ${[30,50,70,90].map(t=>`
+              <line x1="${P.l}" y1="${yT(t)}" x2="${W-P.r}" y2="${yT(t)}" stroke="var(--border)"/>
+              <text x="${P.l-8}" y="${yT(t)+4}" text-anchor="end" font-size="10.5" fill="var(--ink-3)" class="mono">${t}°C</text>
+            `).join('')}
+            ${state.series.case ? `<polyline fill="none" stroke="#7c3aed" stroke-width="1.7" stroke-dasharray="3 3" points="${poly(p=>p.temps.case,yT)}"/>` : ''}
+            ${state.series.hdd_max ? `<polyline fill="none" stroke="#dc2626" stroke-width="1.7" stroke-dasharray="5 2" points="${poly(p=>p.temps.hdd_max,yT)}"/>` : ''}
+            ${state.series.nvme_max ? `<polyline fill="none" stroke="#0d9488" stroke-width="1.8" points="${poly(p=>p.temps.nvme_max,yT)}"/>` : ''}
+            ${state.series.sys ? `<polyline fill="none" stroke="#d97706" stroke-width="1.9" stroke-dasharray="6 3" points="${poly(p=>p.temps.sys,yT)}"/>` : ''}
+            ${state.series.cpu_pkg ? `<polyline fill="none" stroke="#2563eb" stroke-width="2.4" points="${poly(p=>p.temps.cpu_pkg,yT)}"/>` : ''}
+            ${hx!=null ? `<line x1="${hx}" y1="${P.t}" x2="${hx}" y2="${H1-P.b}" stroke="var(--ink-3)" stroke-dasharray="3 3"/><circle cx="${hx}" cy="${yT(hp.temps.cpu_pkg)}" r="4.5" fill="#2563eb" stroke="var(--sheet)" stroke-width="2"/>` : ''}
+            ${xTicks.map(t=>`<text x="${t.x}" y="${H1-6}" text-anchor="middle" font-size="10" fill="var(--ink-3)" class="mono">${t.lbl}</text>`).join('')}
+          </svg>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;padding-top:6px;border-top:1px solid var(--border);">
+            <span style="font-size:12px;font-weight:600;color:var(--ink-2);">B. 机箱风扇转速响应 (RPM)</span>
+            <span class="mono" style="font-size:11.5px;color:var(--ink-3);">配置安全走廊 [${minR}, ${maxR}] RPM</span>
+          </div>
+
+          <svg class="corr-svg" viewBox="0 0 ${W} ${H2}" style="width:100%;height:auto;display:block;cursor:crosshair;">
+            <rect x="${P.l}" y="${yR(maxR)}" width="${PW}" height="${Math.max(0,yR(minR)-yR(maxR))}" fill="rgba(5,150,105,0.045)"/>
+            ${[900,1400,1900,2500].map(r=>`
+              <line x1="${P.l}" y1="${yR(r)}" x2="${W-P.r}" y2="${yR(r)}" stroke="var(--border)"/>
+              <text x="${P.l-8}" y="${yR(r)+4}" text-anchor="end" font-size="10.5" fill="var(--ink-3)" class="mono">${r}</text>
+            `).join('')}
+            <line x1="${P.l}" y1="${yR(minR)}" x2="${W-P.r}" y2="${yR(minR)}" stroke="var(--amber)" stroke-dasharray="5 3" stroke-width="1.2"/>
+            <polygon points="${xAt(0).toFixed(1)},${H2-P.b} ${poly(p=>p.fan.rpm,yR)} ${xAt(pts.length-1).toFixed(1)},${H2-P.b}" fill="rgba(5,150,105,0.12)"/>
+            <polyline fill="none" stroke="var(--emerald)" stroke-width="2.2" points="${poly(p=>p.fan.rpm,yR)}"/>
+            ${hx!=null ? `<line x1="${hx}" y1="${P.t}" x2="${hx}" y2="${H2-P.b}" stroke="var(--ink-3)" stroke-dasharray="3 3"/><circle cx="${hx}" cy="${yR(hp.fan.rpm)}" r="4.5" fill="var(--emerald)" stroke="var(--sheet)" stroke-width="2"/>` : ''}
+            ${xTicks.map(t=>`<text x="${t.x}" y="${H2-6}" text-anchor="middle" font-size="10" fill="var(--ink-3)" class="mono">${t.lbl}</text>`).join('')}
+          </svg>
+        </div>
+      </section>
+
+      <!-- 2-Column Dedicated Workload & Throughput Sheets (Single Axis Each) -->
+      <section class="grid-2">
+        <div class="sheet">
+          <div class="sheet-head">
+            <div><div class="sheet-title">CPU 与内存使用率 (%)</div><div class="sheet-sub">固定 0–100% 标尺 · 8.0 GB DDR4</div></div>
+            <span class="mono tnum" style="font-size:12px;"><strong style="color:var(--primary)">CPU ${hp.sys.cpuPct}%</strong> · <span style="color:var(--violet)">内存 ${hp.sys.memPct}%</span></span>
+          </div>
+          <div class="sheet-body">
+            <svg viewBox="0 0 ${WS} ${HS}" style="width:100%;height:auto;display:block;">
+              ${[0,25,50,75,100].map(v=>`<line x1="44" y1="${yPct(v)}" x2="${WS-16}" y2="${yPct(v)}" stroke="var(--border)"/><text x="38" y="${yPct(v)+3.5}" text-anchor="end" font-size="10" fill="var(--ink-3)" class="mono">${v}%</text>`).join('')}
+              <polyline fill="none" stroke="var(--violet)" stroke-width="1.8" stroke-dasharray="6 3" points="${polyS(p=>p.sys.memPct,yPct)}"/>
+              <polyline fill="none" stroke="var(--primary)" stroke-width="2.2" points="${polyS(p=>p.sys.cpuPct,yPct)}"/>
+            </svg>
+          </div>
+        </div>
+        <div class="sheet">
+          <div class="sheet-head">
+            <div><div class="sheet-title">物理整盘读写吞吐 (MB/s)</div><div class="sheet-sub">来自 /proc/diskstats 实时聚合</div></div>
+            <span class="mono tnum" style="font-size:12px;"><strong style="color:var(--cyan)">读 ${hp.sys.read}</strong> · <strong style="color:var(--orange)">写 ${hp.sys.write}</strong> MB/s</span>
+          </div>
+          <div class="sheet-body">
+            <svg viewBox="0 0 ${WS} ${HS}" style="width:100%;height:auto;display:block;">
+              ${[0,Math.round(maxIo/2),maxIo].map(v=>`<line x1="44" y1="${yIo(v)}" x2="${WS-16}" y2="${yIo(v)}" stroke="var(--border)"/><text x="38" y="${yIo(v)+3.5}" text-anchor="end" font-size="10" fill="var(--ink-3)" class="mono">${v}</text>`).join('')}
+              <polygon points="${xS(0).toFixed(1)},${HS-24} ${polyS(p=>p.sys.read,yIo)} ${xS(pts.length-1).toFixed(1)},${HS-24}" fill="rgba(8,145,178,0.10)"/>
+              <polyline fill="none" stroke="var(--orange)" stroke-width="1.9" stroke-dasharray="5 3" points="${polyS(p=>p.sys.write,yIo)}"/>
+              <polyline fill="none" stroke="var(--cyan)" stroke-width="2.2" points="${polyS(p=>p.sys.read,yIo)}"/>
+            </svg>
+          </div>
+        </div>
+      </section>
+
+      <!-- Attio/Stripe-style Filterable Storage Bay Inventory Table (with Direct LED Locate Action!) -->
+      <section class="sheet" style="overflow:hidden;">
+        <div class="sheet-head">
+          <div>
+            <div class="sheet-title">存储盘位健康与温度清单</div>
+            <div class="sheet-sub">点击右侧「闪红定位」可直接联动前面板对应盘位 LED 110ms 硬件快闪，减少页面跳转</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div class="seg">
+              ${[['all','全部 6'],['hdd','SATA 4'],['nvme','NVMe 2'],['active','活跃 5'],['standby','休眠 1']].map(([k,l])=>`
+                <button type="button" data-df="${k}" class="${state.diskFilter===k?'active':''}">${l}</button>`).join('')}
+            </div>
+            <button type="button" class="btn btn-sm" id="refDiskBtn" ${state.diskRefreshing?'disabled':''}>${state.diskRefreshing?'采集中...':'↻ 刷新盘温'}</button>
+          </div>
+        </div>
+        <div style="overflow-x:auto;">
+          <table class="dt">
+            <thead>
+              <tr><th>物理盘位 / 设备</th><th>型号</th><th>电源状态</th><th style="width:200px;">实时温度 (相对 55°C 上限)</th><th>数据来源</th><th style="text-align:right">面板指示灯联动</th></tr>
+            </thead>
+            <tbody>
+              ${filteredDisks.map(d => {
+                const led = state.leds.items.find(x => x.id === d.ledId);
+                const locating = led && led.mode === 'locate';
+                const pct = d.temp != null ? Math.min(100, Math.max(8, ((d.temp-20)/40)*100)) : 0;
+                const barCol = d.temp >= 55 ? 'var(--crimson)' : d.temp >= 45 ? 'var(--amber)' : d.kind === 'nvme' ? 'var(--teal)' : 'var(--primary)';
+                return `<tr>
+                  <td>
+                    <div style="font-weight:700;display:flex;align-items:center;gap:7px;">
+                      <span>${d.bay}</span>
+                      <span class="badge b-neutral mono">${d.device}</span>
+                    </div>
+                  </td>
+                  <td style="color:var(--ink-2);">${d.model}</td>
+                  <td>${d.standby ? `<span class="badge b-violet">☾ 休眠省电</span>` : `<span class="badge b-ok">● 活跃</span>`}</td>
+                  <td>
+                    ${d.standby ? `<span style="color:var(--ink-3);font-size:12px;">已跳过 SMART 防唤醒</span>` : `
+                      <div style="display:flex;align-items:center;gap:10px;" class="mono tnum">
+                        <strong style="width:46px;color:${d.temp>=55?'var(--crimson)':d.temp>=45?'var(--amber)':'var(--ink-1)'}">${d.temp.toFixed(1)}°C</strong>
+                        <div class="meter" style="flex:1;"><div class="meter-fill" style="width:${pct}%;background:${barCol}"></div></div>
+                      </div>`}
+                  </td>
+                  <td class="mono" style="font-size:11.5px;color:var(--ink-3);">${d.source}</td>
+                  <td style="text-align:right;">
+                    <button type="button" class="btn btn-xs ${locating?'btn-primary':''}" style="${locating?'background:var(--crimson);border-color:var(--crimson);':''}" data-locate-led="${d.ledId}">
+                      ${locating ? '● 停止红闪定位' : '◎ 闪红定位'}
+                    </button>
+                  </td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      </section>`;
+  }
+
+  // ===== View 2: Fan Policy Builder =====
+  function renderCurveSvg() {
+    const cfg = state.draftCfg, ch = state.activeChannel, pts = cfg.curves[ch];
+    const tNow = cur().temps[ch], isRpm = state.unit === 'rpm';
+    const W = 680, H = 300, P = { l: 50, r: 24, t: 22, b: 34 }, PW = W-P.l-P.r, PH = H-P.t-P.b;
+    const xF = (t) => P.l + ((Math.max(20,Math.min(105,t))-20)/85)*PW;
+    const yF = (v) => isRpm ? P.t+PH-((Math.max(700,Math.min(2500,v))-700)/1800)*PH : P.t+PH-(Math.max(0,Math.min(255,v))/255)*PH;
+    const nodes = pts.map(p => ({ temp: p.temp, pwm: p.pwm, rpm: pwmToRpm(p.pwm), val: isRpm ? pwmToRpm(p.pwm) : p.pwm }));
+    const lo = isRpm ? pwmToRpm(cfg.min_pwm) : cfg.min_pwm, hi = isRpm ? pwmToRpm(cfg.max_pwm) : cfg.max_pwm;
+    const forbid = isRpm ? 900 : 40;
+    const yTicks = isRpm ? [900,1300,1700,2100,2500] : [0,40,128,192,255];
+    let poly = '';
+    if (nodes.length) {
+      const a = nodes.map(n=>`${xF(n.temp).toFixed(1)},${yF(n.val).toFixed(1)}`);
+      if (nodes[nodes.length-1].temp < 105) a.push(`${xF(105).toFixed(1)},${yF(nodes[nodes.length-1].val).toFixed(1)}`);
+      poly = a.join(' ');
+    }
+    const lp = evalCurve(pts, tNow), lr = lp > 0 ? pwmToRpm(lp) : 0;
+    const ly = yF(isRpm ? (lp>0?lr:700) : lp);
+    const ty = state.fanTest.active ? yF(isRpm ? state.fanTest.targetRpm : state.fanTest.targetPwm) : null;
+
+    return `
+      <div style="border:1px solid var(--border);border-radius:9px;background:var(--well);padding:10px;position:relative;">
+        <svg id="curveSvgB" viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;cursor:crosshair;user-select:none;touch-action:none;">
+          <rect x="${P.l}" y="${yF(hi)}" width="${PW}" height="${Math.max(0,yF(lo)-yF(hi))}" fill="rgba(37,99,235,0.06)"/>
+          <rect x="${P.l}" y="${yF(forbid)}" width="${PW}" height="${P.t+PH-yF(forbid)}" fill="rgba(220,38,38,0.08)"/>
+          <text x="${P.l+8}" y="${yF(forbid)+16}" font-size="10" fill="var(--crimson)">${isRpm?'禁区：低于 900 RPM 非单调回弹区':'禁区：PWM < 40 防风扇停转'}</text>
+          ${yTicks.map(v=>`<line x1="${P.l}" y1="${yF(v)}" x2="${W-P.r}" y2="${yF(v)}" stroke="var(--border)"/><text x="${P.l-8}" y="${yF(v)+4}" text-anchor="end" font-size="10" fill="var(--ink-3)" class="mono">${v}</text>`).join('')}
+          ${[20,30,40,50,60,70,80,90,100].map(t=>`<line x1="${xF(t)}" y1="${P.t}" x2="${xF(t)}" y2="${P.t+PH}" stroke="var(--border)" stroke-opacity="0.65"/><text x="${xF(t)}" y="${H-10}" text-anchor="middle" font-size="10" fill="var(--ink-3)" class="mono">${t}°C</text>`).join('')}
+          <line x1="${P.l}" y1="${yF(lo)}" x2="${W-P.r}" y2="${yF(lo)}" stroke="var(--amber)" stroke-dasharray="5 3" stroke-width="1.3"/>
+          ${ty!=null ? `<line x1="${P.l}" y1="${ty}" x2="${W-P.r}" y2="${ty}" stroke="var(--violet)" stroke-dasharray="6 3" stroke-width="1.6"/><text x="${W-P.r-6}" y="${ty-5}" text-anchor="end" font-size="10" fill="var(--violet)" font-weight="600" class="mono">试速目标 ${state.fanTest.targetRpm} RPM</text>` : ''}
+          ${nodes.length ? `
+            <line id="cLeadH" x1="${P.l}" y1="${P.t+PH}" x2="${xF(nodes[0].temp)}" y2="${P.t+PH}" stroke="var(--primary)" stroke-width="2" stroke-dasharray="5 4"/>
+            <line id="cLeadV" x1="${xF(nodes[0].temp)}" y1="${P.t+PH}" x2="${xF(nodes[0].temp)}" y2="${yF(nodes[0].val)}" stroke="var(--primary)" stroke-width="1.2" stroke-dasharray="2 3"/>
+            <polyline id="cPoly" fill="none" stroke="var(--primary)" stroke-width="2.6" stroke-linejoin="round" points="${poly}"/>
+          ` : ''}
+          ${tNow!=null ? `
+            <line x1="${xF(tNow)}" y1="${P.t}" x2="${xF(tNow)}" y2="${P.t+PH}" stroke="var(--emerald)" stroke-dasharray="4 3" stroke-width="1.4"/>
+            ${nodes.length ? `
+              <circle id="cLiveHalo" cx="${xF(tNow)}" cy="${ly}" r="8.5" fill="var(--emerald)" fill-opacity="0.20"/>
+              <circle id="cLiveDot" cx="${xF(tNow)}" cy="${ly}" r="4.5" fill="var(--emerald)"/>
+              <rect x="${P.l+10}" y="${P.t+8}" width="166" height="38" rx="6" fill="var(--sheet)" stroke="var(--emerald)" stroke-opacity="0.7"/>
+              <text x="${P.l+19}" y="${P.t+23}" font-size="10.5" font-weight="700" fill="var(--emerald)" class="mono">实时 ${tNow.toFixed(1)}°C</text>
+              <text id="cLiveVal" x="${P.l+19}" y="${P.t+38}" font-size="10.5" fill="var(--ink-2)" class="mono">${lp===0?'低于首点 (不提速)':`${lr} RPM · PWM ${lp}`}</text>
+            ` : ''}
+          ` : ''}
+          ${nodes.map((n,i)=>`
+            <g class="cnode" data-idx="${i}" style="cursor:grab;">
+              <circle class="nhit" cx="${xF(n.temp)}" cy="${yF(n.val)}" r="15" fill="transparent"/>
+              <circle class="ndot" cx="${xF(n.temp)}" cy="${yF(n.val)}" r="5.5" fill="var(--sheet)" stroke="var(--primary)" stroke-width="2.6"/>
+              <text class="nlbl" x="${xF(n.temp)}" y="${yF(n.val)-11}" text-anchor="${xF(n.temp)>W-70?'end':'middle'}" font-size="10" font-weight="600" fill="var(--ink-1)" class="mono">${n.temp}°:${n.val}</text>
+            </g>`).join('')}
+        </svg>
+        ${!nodes.length ? `<div style="position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;"><div class="sheet" style="padding:8px 14px;font-size:12.5px;color:var(--ink-2);">通道已留空（未启用）· 点击画布添加节点或点击右上角开关启用</div></div>` : ''}
+      </div>`;
+  }
+
+  function renderFan() {
+    const c = cur(), cfg = state.draftCfg, isRpm = state.unit === 'rpm';
+    const ev = evalAll(cfg, c.temps);
+    const chMeta = CHANNELS.find(x => x.key === state.activeChannel);
+    const pts = cfg.curves[state.activeChannel];
+    const dirty = isDirty();
+    const remSec = state.fanTest.active && state.fanTest.phase === 'running' ? Math.max(0, Math.ceil((state.fanTest.expiresAt - Date.now())/1000)) : state.testDuration;
+
+    return `
+      <section class="exec-head">
+        <div>
+          <h1 class="exec-title">温控策略与曲线配置</h1>
+          <p class="exec-sub">仅通过原地覆写 <span class="mono">/usr/local/qnap8528/fan.conf</span> 触发宿主机热加载，绝不直写硬件 <span class="mono">pwm1</span>。</p>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div class="seg">
+            <button type="button" data-unit="rpm" class="${isRpm?'active':''}">转速 RPM (900–2500)</button>
+            <button type="button" data-unit="pwm" class="${!isRpm?'active':''}">原生 PWM (40–255)</button>
+          </div>
+          <button type="button" class="btn" id="resetBtn" ${!dirty?'disabled':''}>还原草稿</button>
+          <button type="button" class="btn btn-primary" id="saveBtn" ${!dirty?'disabled':''}>${dirty?'● 保存并热加载':'已与宿主机同步'}</button>
+        </div>
+      </section>
+
+      <div class="grid-policy">
+        <!-- Left Main Policy Builder (8 cols) -->
+        <div style="display:flex;flex-direction:column;gap:18px;">
+          <!-- Mode Selector Cards -->
+          <section class="mode-cards">
+            ${[
+              ['auto','自动分段曲线 (auto)','6 路温度独立插值取最大值，经安全上下限与滞回平滑输出。'],
+              ['fixed','固定转速 (fixed)','恒定输出指定转速，适合静音固定挡位；下方 6 路曲线离线保留。'],
+              ['ec','EC 原厂接管 (ec)','向 pwm1_enable 写入 2，完全交还主板 IT8528 EC 固件原厂逻辑。']
+            ].map(([m,t,d])=>`
+              <button type="button" class="mode-card ${cfg.mode===m?'active':''}" data-mode="${m}">
+                <div class="mode-card-title"><span>${t}</span>${cfg.mode===m?'<span class="badge b-primary">已选</span>':''}</div>
+                <div class="mode-card-desc">${d}</div>
+              </button>`).join('')}
+          </section>
+
+          ${cfg.mode === 'fixed' ? `
+            <section class="sheet" style="border-color:var(--primary);">
+              <div class="sheet-head">
+                <div><div class="sheet-title">固定目标转速设定</div><div class="sheet-sub">当前模式下 6 路曲线不参与实时调速</div></div>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <span id="fixedValBadge" class="badge b-primary mono tnum">${pwmToRpm(cfg.fixed_pwm)} RPM · PWM ${cfg.fixed_pwm} (${pwmPct(cfg.fixed_pwm)}%)</span>
+                  <button type="button" class="btn btn-xs btn-violet" id="testFixedBtn">▶ 试速此档</button>
+                </div>
+              </div>
+              <div class="sheet-body" style="display:flex;align-items:center;gap:12px;">
+                <span class="mono" style="font-size:12px;color:var(--ink-3)">${isRpm?'900':'40'}</span>
+                <input type="range" class="range" id="fixedSlider" min="${isRpm?900:40}" max="${isRpm?2500:255}" step="${isRpm?10:1}" value="${isRpm?pwmToRpm(cfg.fixed_pwm):cfg.fixed_pwm}" style="flex:1;"/>
+                <span class="mono" style="font-size:12px;color:var(--ink-3)">${isRpm?'2500':'255'}</span>
+              </div>
+            </section>` : ''}
+
+          <!-- 6-Channel Curve Sheet -->
+          <section class="sheet">
+            <div class="sheet-head">
+              <div>
+                <div class="sheet-title">6 路测温曲线编辑器 ${cfg.mode!=='auto'?`<span class="badge b-amber" style="margin-left:6px;">MODE=${cfg.mode} 暂不生效</span>`:''}</div>
+                <div class="sheet-sub">拖拽节点调整温控曲线 · 点击空白加点 · 双击节点删除</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span style="font-size:12px;color:var(--ink-2)">${chMeta.label} 通道</span>
+                <button type="button" class="switch ${pts.length?'on':''}" id="toggleChBtn"></button>
+              </div>
+            </div>
+            <div class="sheet-body" style="display:flex;flex-direction:column;gap:14px;">
+              <div class="ch-pills">
+                ${CHANNELS.map(ch => {
+                  const en = cfg.curves[ch.key].length > 0;
+                  const t = c.temps[ch.key];
+                  return `<button type="button" class="ch-pill ${state.activeChannel===ch.key?'active':''}" data-ch="${ch.key}">
+                    <span class="dot" style="background:${en?ch.color:'var(--ink-3)'}"></span>
+                    <span>${ch.short}</span>
+                    <span class="mono tnum" style="font-size:11px;opacity:.78">${t!=null?t.toFixed(0)+'°':'--'}</span>
+                  </button>`;
+                }).join('')}
+              </div>
+
+              ${renderCurveSvg()}
+
+              <!-- Integrated Node Table -->
+              <div style="border:1px solid var(--border);border-radius:8px;overflow:hidden;">
+                <div style="padding:9px 14px;background:var(--well);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;">
+                  <span style="font-size:12px;font-weight:600;">${chMeta.label} 节点表 (<span class="mono">${chMeta.confKey}</span>)</span>
+                  <button type="button" class="btn btn-xs" id="addPtBtn">+ 新增节点</button>
+                </div>
+                ${pts.length ? `
+                  <table class="dt" style="font-size:12.5px;">
+                    <thead><tr><th>#</th><th>温度 (°C)</th><th>${isRpm?'目标转速 (RPM)':'PWM 占空比'}</th><th>${isRpm?'换算 PWM':'等效转速'}</th><th style="text-align:right">试听 / 删除</th></tr></thead>
+                    <tbody>
+                      ${pts.map((pt, idx) => {
+                        const r = pwmToRpm(pt.pwm);
+                        return `<tr>
+                          <td class="mono" style="color:var(--ink-3)">${idx+1}</td>
+                          <td><input class="inp inp-num mono tnum" type="number" min="20" max="105" value="${pt.temp}" data-pt-t="${idx}"/></td>
+                          <td><input class="inp inp-num mono tnum" type="number" min="${isRpm?900:40}" max="${isRpm?2500:255}" step="${isRpm?10:1}" value="${isRpm?r:pt.pwm}" data-pt-v="${idx}"/></td>
+                          <td class="mono tnum" style="color:var(--ink-2)">${isRpm ? `PWM ${pt.pwm} (${pwmPct(pt.pwm)}%)` : `${r} RPM`}</td>
+                          <td style="text-align:right;white-space:nowrap;">
+                            <button type="button" class="btn btn-xs btn-violet" data-pt-test="${r}">▶ 试速</button>
+                            <button type="button" class="btn btn-xs" data-pt-del="${idx}">删除</button>
+                          </td>
+                        </tr>`;
+                      }).join('')}
+                    </tbody>
+                  </table>` : `<div style="padding:20px;text-align:center;font-size:12.5px;color:var(--ink-3);">当前通道曲线已留空，宿主机忽略此通道。</div>`}
+              </div>
+            </div>
+          </section>
+
+          <!-- Policy Parameters Sheet with Plain-Language Summary -->
+          <section class="sheet">
+            <div class="sheet-head">
+              <div><div class="sheet-title">安全边界、平滑滞回与轮询参数</div><div class="sheet-sub">所有参数实时参与校验并写入 fan.conf</div></div>
+              <button type="button" class="btn btn-xs" id="toggleCalBtn">${state.showCal?'收起实测换算表':'查看 TS-466C 9点实测曲线'}</button>
+            </div>
+            <div class="sheet-body" style="display:flex;flex-direction:column;gap:14px;">
+              <div style="padding:11px 14px;border-radius:8px;background:var(--well);font-size:12.5px;color:var(--ink-2);line-height:1.6;">
+                <strong>策略释义：</strong>宿主机每 <strong class="mono">${cfg.interval}s</strong> 采样一次 CPU/主板/机箱温度（每 <strong class="mono">${cfg.disk_interval}s</strong> 采样一次硬盘温度）；温度回落超过 <strong class="mono">${cfg.hysteresis}°C</strong> 滞回死区后，每次最多下调 <strong class="mono">${cfg.down_step} PWM</strong> 平滑降速；最终转速严格截断在 <strong class="mono">${pwmToRpm(cfg.min_pwm)} – ${pwmToRpm(cfg.max_pwm)} RPM</strong> 之间。
+              </div>
+
+              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px;">
+                <div style="display:flex;flex-direction:column;gap:10px;">
+                  <label style="display:flex;justify-content:space-between;align-items:center;"><span>${isRpm?'最低转速':'MIN_PWM'}</span><input class="inp inp-num mono tnum" id="pMin" type="number" value="${isRpm?pwmToRpm(cfg.min_pwm):cfg.min_pwm}"/></label>
+                  <label style="display:flex;justify-content:space-between;align-items:center;"><span>${isRpm?'最高转速':'MAX_PWM'}</span><input class="inp inp-num mono tnum" id="pMax" type="number" value="${isRpm?pwmToRpm(cfg.max_pwm):cfg.max_pwm}"/></label>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:10px;">
+                  <label style="display:flex;justify-content:space-between;align-items:center;"><span>降速步长 DOWN_STEP</span><input class="inp inp-num mono tnum" id="pDown" type="number" value="${cfg.down_step}"/></label>
+                  <label style="display:flex;justify-content:space-between;align-items:center;"><span>滞回死区 (°C)</span><input class="inp inp-num mono tnum" id="pHyst" type="number" value="${cfg.hysteresis}"/></label>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:10px;">
+                  <label style="display:flex;justify-content:space-between;align-items:center;"><span>温控周期 (s)</span><input class="inp inp-num mono tnum" id="pInt" type="number" value="${cfg.interval}"/></label>
+                  <label style="display:flex;justify-content:space-between;align-items:center;"><span>盘温周期 (s)</span><input class="inp inp-num mono tnum" id="pDisk" type="number" value="${cfg.disk_interval}"/></label>
+                </div>
+              </div>
+
+              ${state.showCal ? `
+                <div style="padding-top:12px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;gap:6px;" class="mono tnum">
+                  ${RAW_CAL.map(p=>`<span class="badge ${p.pwm<76?'b-crimson':'b-neutral'}">PWM ${p.pwm} → ${p.rpm} RPM</span>`).join('')}
+                  <div style="width:100%;font-size:11.5px;color:var(--ink-3);margin-top:4px;font-family:inherit;">注：红色项（PWM 40..75）存在风扇硬件回弹非单调现象，转速模式自动限定在 PWM 76..255 单调段。</div>
+                </div>` : ''}
+            </div>
+          </section>
+        </div>
+
+        <!-- Right Sticky Analytical & Acoustic Rail (4 cols) -->
+        <aside class="sticky-col">
+          <!-- 1. 6-Channel Live Vote Breakdown -->
+          <section class="sheet">
+            <div class="sheet-head">
+              <div><div class="sheet-title">6 路实时投票分解</div><div class="sheet-sub">各通道独立评估 → 取 MAX() → 安全截断</div></div>
+              <span class="badge b-ok mono tnum">${pwmToRpm(ev.target)} RPM</span>
+            </div>
+            <div class="sheet-body" style="display:flex;flex-direction:column;gap:11px;">
+              ${CHANNELS.map(ch => {
+                const en = cfg.curves[ch.key].length > 0;
+                const pwm = ev.per[ch.key] || 0;
+                const rpm = pwm > 0 ? pwmToRpm(pwm) : 0;
+                const pct = pwm > 0 ? Math.min(100, ((rpm - 700)/1800)*100) : 0;
+                const win = ev.dom === ch.key && pwm > 0;
+                return `<div class="vote-item">
+                  <div class="vote-top">
+                    <span style="font-weight:${win?700:500};color:${en?'var(--ink-1)':'var(--ink-3)'}">${ch.label} ${win?'<span class="badge b-ok" style="margin-left:4px;">主导</span>':''}</span>
+                    <span class="mono tnum" style="color:${win?'var(--emerald)':'var(--ink-2)'}">${c.temps[ch.key]!=null?c.temps[ch.key].toFixed(1)+'°C':'--'} → ${en?(pwm>0?rpm+' RPM':'0'):'关'}</span>
+                  </div>
+                  <div class="meter"><div class="meter-fill" style="width:${pct}%;background:${win?'var(--emerald)':ch.color}"></div></div>
+                </div>`;
+              }).join('')}
+              <div style="margin-top:4px;padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:space-between;font-size:12px;" class="mono tnum">
+                <span style="color:var(--ink-2)">当前硬件实测</span>
+                <strong>${c.fan.rpm} RPM · PWM ${c.fan.pwm}</strong>
+              </div>
+            </div>
+          </section>
+
+          <!-- 2. Inline Acoustic Speed Tester -->
+          <section class="sheet" style="border-color:rgba(124,58,237,0.32);">
+            <div class="sheet-head">
+              <div><div class="sheet-title">听噪试速器</div><div class="sheet-sub">临时覆盖 fan.conf，结束无损恢复</div></div>
+              <div class="seg">
+                ${[20,30,60].map(s=>`<button type="button" data-tdur="${s}" class="${state.testDuration===s?'active':''}">${s}s</button>`).join('')}
+              </div>
+            </div>
+            <div class="sheet-body" style="display:flex;flex-direction:column;gap:12px;">
+              ${state.fanTest.active ? `
+                <div style="padding:10px 12px;border-radius:8px;background:var(--violet-soft);border:1px solid rgba(124,58,237,0.35);display:flex;flex-direction:column;gap:7px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                    <strong style="color:var(--violet);font-size:12.5px;">${state.fanTest.phase==='running'?`请试听 · 剩余 ${remSec}s`:state.fanTest.phase==='ramping'?'风扇稳速中...':'等待宿主机切速...'}</strong>
+                    <button type="button" class="btn btn-xs btn-violet" id="stopTestBtn">■ 停止恢复</button>
+                  </div>
+                  <div class="mono tnum" style="font-size:11.5px;color:var(--ink-2);">目标 ${state.fanTest.targetRpm} RPM · 实测 ${c.fan.rpm} RPM</div>
+                  <div class="meter"><div class="meter-fill" style="width:${state.fanTest.phase==='running'?(remSec/state.fanTest.duration*100):40}%;background:var(--violet)"></div></div>
+                </div>` : ''}
+
+              <div style="display:flex;align-items:center;gap:8px;">
+                <input type="range" class="range-v" id="testSlider" min="900" max="2500" step="10" value="${state.customTestRpm}" style="flex:1;"/>
+                <strong class="mono tnum" id="testValLbl" style="width:74px;text-align:right;font-size:12.5px;">${state.customTestRpm} RPM</strong>
+              </div>
+              <button type="button" class="btn btn-violet" id="runTestBtn" style="justify-content:center;">▶ 开始试速 (${state.testDuration}s)</button>
+              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;">
+                ${[900,1200,1500,1800,2100,2500].map(r=>`<button type="button" class="btn btn-xs mono" style="justify-content:center;" data-prpm="${r}">${r}</button>`).join('')}
+              </div>
+            </div>
+          </section>
+
+          <!-- 3. Save Receipt & Host Backup Audit -->
+          <section class="sheet">
+            <div class="sheet-head">
+              <div class="sheet-title">热加载回执与备份审计</div>
+              <span class="badge b-ok">✓ 备份同步</span>
+            </div>
+            <div class="sheet-body" style="display:flex;flex-direction:column;gap:8px;font-size:12px;">
+              ${state.reload.status !== 'idle' ? `
+                <div style="display:flex;flex-direction:column;gap:4px;padding:9px 11px;border-radius:7px;background:var(--emerald-soft);color:var(--emerald);" class="mono tnum">
+                  <div>✓ 1. 已原地覆写 fan.conf (保留 inode)</div>
+                  <div>${state.reload.status==='confirmed'?`✓ 2. 宿主机热加载确认 (${state.reload.elapsed}s)`:'◌ 2. 等待宿主机轮询重载...'}</div>
+                  <div>${state.reload.status==='confirmed'?'✓ 3. 宿主机已同步至 Backup 目录':'○ 3. 等待日志核验'}</div>
+                </div>` : `<div style="color:var(--ink-2);">上次同步：<span class="mono">/volume1/Backup/qnap8528/fan.conf</span> 与主配置一致。修改上方参数后点击「保存并热加载」将自动追踪回执。</div>`}
+              <button type="button" class="btn btn-xs" style="align-self:flex-start;" data-goto="logs">查看完整宿主机日志 →</button>
+            </div>
+          </section>
+        </aside>
+      </div>`;
+  }
+
+  // ===== View 3: LEDs (Master Inventory + Right Inspector) =====
+  function renderLeds() {
+    const L = state.leds;
+    const sel = L.items.find(x => x.id === L.selectedId) || L.items[0];
+    const selBlink = ['green_blink','red_blink','blue_blink','locate'].includes(sel.mode);
+    const presets = sel.kind==='status'?[628,250,500,1000]:sel.kind==='usb'?[376,200,500,1000]:[110,250,500,1000];
+
+    return `
+      <section class="exec-head">
+        <div>
+          <h1 class="exec-title">前面板灯光与盘位定位</h1>
+          <p class="exec-sub">精细隔离 <span class="mono">/host/leds:rw</span> 写入权限，严格按 <span class="mono">trigger=none → brightness=0 → 目标态</span> 防硬件闪烁粘滞。</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          ${L.coldBoot ? `<button type="button" class="btn btn-soft" id="initLedBtn">初始化推荐灯光 (80% + 绿灯)</button>` : ''}
+          <button type="button" class="btn" id="resetLedBtn">重置盘位/USB 默认</button>
+          <button type="button" class="btn btn-primary" id="nightLedBtn">${L.nightMode?`☀ 恢复亮度 (${L.lastNonZero}%)`:'☾ 一键夜间熄灯'}</button>
+        </div>
+      </section>
+
+      <!-- Global Dimmer Sheet -->
+      <section class="sheet">
+        <div class="sheet-body" style="display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;">
+          <div style="min-width:200px;">
+            <div style="font-weight:700;">前面板全局亮度 <span id="brightBadge" class="badge ${L.nightMode?'b-violet':'b-ok'}" style="margin-left:6px;">${L.nightMode?'夜间熄灯 0%':L.panelBrightness+'%'}</span></div>
+            <div class="sheet-sub mono">qnap8528::panel_brightness</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:12px;flex:1;min-width:220px;">
+            <span class="mono" style="font-size:12px;color:var(--ink-3)">0%</span>
+            <input type="range" class="range" id="brightSlider" min="0" max="100" value="${L.panelBrightness}" style="flex:1;"/>
+            <span class="mono" style="font-size:12px;color:var(--ink-3)">100%</span>
+          </div>
+          <div class="seg">
+            ${[25,50,80,100].map(p=>`<button type="button" data-bp="${p}" class="${L.panelBrightness===p?'active':''}">${p}%</button>`).join('')}
+          </div>
+        </div>
+      </section>
+
+      <!-- Master List + Right Focused Inspector -->
+      <div class="grid-policy">
+        <section class="sheet" style="overflow:hidden;">
+          <div class="sheet-head"><div class="sheet-title">指示灯清单（点击行在右侧精细调节）</div><span class="sheet-sub">共 8 个硬件节点</span></div>
+          <table class="dt">
+            <thead><tr><th>指示灯</th><th>sysfs 节点</th><th>当前模式</th><th>闪烁间隔</th><th style="text-align:right">快捷操作</th></tr></thead>
+            <tbody>
+              ${L.items.map(it => {
+                const blink = ['green_blink','red_blink','blue_blink','locate'].includes(it.mode);
+                return `<tr data-sel-led="${it.id}" style="cursor:pointer;${L.selectedId===it.id?'background:var(--primary-soft);':''}">
+                  <td><div style="display:flex;align-items:center;gap:10px;font-weight:600;">${lampHtml(it)}${it.label}</div></td>
+                  <td class="mono" style="font-size:11.5px;color:var(--ink-3)">${it.node}</td>
+                  <td><span class="badge b-neutral">${modeLabel(it, it.mode)}</span></td>
+                  <td class="mono tnum" style="font-size:12px;color:var(--ink-2)">${blink ? it.delay + 'ms' : '--'}</td>
+                  <td style="text-align:right;">
+                    ${it.kind==='hdd' || it.kind==='m2ssd'
+                      ? `<button type="button" class="btn btn-xs" data-q-loc="${it.id}">${it.mode==='locate'?'恢复':'闪红定位'}</button>`
+                      : `<button type="button" class="btn btn-xs" data-sel-led="${it.id}">调节</button>`}
+                  </td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </section>
+
+        <aside class="sticky-col">
+          <section class="sheet">
+            <div class="sheet-head">
+              <div style="display:flex;align-items:center;gap:10px;">
+                ${lampHtml(sel, true)}
+                <div><div class="sheet-title">${sel.label}</div><div class="sheet-sub mono">${sel.node}</div></div>
+              </div>
+              <span class="badge b-primary">已选中</span>
+            </div>
+            <div class="sheet-body" style="display:flex;flex-direction:column;gap:16px;">
+              <p style="font-size:12.5px;color:var(--ink-2);line-height:1.55;">${sel.desc}</p>
+              <div>
+                <div style="font-size:12px;font-weight:600;color:var(--ink-2);margin-bottom:8px;">灯光模式</div>
+                <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;">
+                  ${sel.modes.map(m => `
+                    <button type="button" class="btn ${sel.mode===m?'btn-primary':''}" style="justify-content:center;" data-set-led="${sel.id}:${m}">
+                      ${modeLabel(sel, m)}
+                    </button>`).join('')}
+                </div>
+              </div>
+              ${selBlink ? `
+                <div style="padding-top:14px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:10px;">
+                  <div style="display:flex;justify-content:space-between;font-size:12px;">
+                    <span style="font-weight:600;color:var(--ink-2);">自定义闪烁间隔</span>
+                    <strong id="ledDelayLbl" class="mono tnum">${sel.delay} ms ${sel.delay===sel.hwMs?'(EC 硬件)':''}</strong>
+                  </div>
+                  <input type="range" class="range" id="ledDelaySl" min="50" max="2000" step="10" value="${sel.delay}"/>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    ${presets.map(ms=>`<button type="button" class="btn btn-xs mono ${sel.delay===ms?'btn-soft':''}" data-led-ms="${ms}">${ms}ms${ms===sel.hwMs?' 硬件':''}</button>`).join('')}
+                  </div>
+                </div>` : ''}
+            </div>
+          </section>
+        </aside>
+      </div>`;
+  }
+
+  // ===== View 4: Hardware =====
+  function renderHardware() {
+    const H = state.hw;
+    return `
+      <section class="exec-head">
+        <div>
+          <h1 class="exec-title">EC / CPLD 固件与 VPD 硬件规格</h1>
+          <p class="exec-sub">启动内存缓存避免高频抢占 EC 锁 · 最近读取：<span class="mono tnum">${fmtTime(H.loadedAt)}</span></p>
+        </div>
+        <button type="button" class="btn btn-primary" id="refHwBtn" ${H.refreshing?'disabled':''}>${H.refreshing?'正在加锁读取 EC (~2s)...':'↻ 重新读取 EC / VPD'}</button>
+      </section>
+
+      <section class="kpi-grid" style="grid-template-columns:repeat(3,1fr);">
+        <article class="sheet kpi-card"><span class="kpi-label">EC 固件版本 (fw_version)</span><div class="kpi-num mono">${H.fw}</div><div class="kpi-bench"><span>IT8528 Embedded Controller</span></div></article>
+        <article class="sheet kpi-card"><span class="kpi-label">CPLD 逻辑版本 (cpld_version)</span><div class="kpi-num mono">${H.cpld}</div><div class="kpi-bench"><span>SBR00 4-Bay 背板控制</span></div></article>
+        <article class="sheet kpi-card"><span class="kpi-label">节点与挂载健康度</span><div class="kpi-num mono" style="color:var(--emerald)">8 / 8</div><div class="kpi-bench"><span>全部传感器与写隔离就绪</span></div></article>
+      </section>
+
+      <section class="grid-2">
+        ${H.groups.map(g => `
+          <div class="sheet" style="overflow:hidden;">
+            <div class="sheet-head"><div class="sheet-title">${g.title}</div><span class="sheet-sub">点击数值复制</span></div>
+            <table class="dt">
+              <tbody>
+                ${g.rows.map(([l,k,v])=>`<tr><td><div style="font-weight:600">${l}</div><div class="mono" style="font-size:11px;color:var(--ink-3)">${k}</div></td><td style="text-align:right;"><button type="button" class="mono" style="font-weight:600;color:var(--primary)" data-cp="${v}">${v}</button></td></tr>`).join('')}
+              </tbody>
+            </table>
+          </div>`).join('')}
+      </section>
+
+      <section class="sheet" style="overflow:hidden;">
+        <div class="sheet-head"><div class="sheet-title">容器挂载与驱动节点诊断矩阵</div><span class="badge b-ok">全部正常</span></div>
+        <table class="dt">
+          <thead><tr><th>探测项</th><th>子系统</th><th>挂载 / 节点路径</th><th style="text-align:right">状态</th></tr></thead>
+          <tbody>
+            ${H.caps.map(([a,b,c,ok])=>`<tr><td style="font-weight:600">${a}</td><td class="mono" style="font-size:12px;color:var(--ink-2)">${b}</td><td class="mono" style="font-size:12px;color:var(--ink-3)">${c}</td><td style="text-align:right"><span class="badge ${ok?'b-ok':'b-amber'}">${ok?'● 就绪':'未就绪'}</span></td></tr>`).join('')}
+          </tbody>
+        </table>
+      </section>`;
+  }
+
+  // ===== View 5: Structured Parsed Logs Table =====
+  function renderLogs() {
+    const q = state.logQuery.trim().toLowerCase();
+    const list = state.logs.slice(-state.logLimit).filter(r =>
+      (state.logLevel === 'ALL' || r.level === state.logLevel) && (!q || r.msg.toLowerCase().includes(q) || r.level.toLowerCase().includes(q))
+    );
+    const lvBadge = (lv) => lv === 'RELOAD' || lv === 'TEST' ? 'b-ok' : lv === 'WARN' ? 'b-amber' : lv === 'ERROR' ? 'b-crimson' : lv === 'STATE' ? 'b-primary' : 'b-neutral';
+
+    return `
+      <section class="exec-head">
+        <div>
+          <h1 class="exec-title">宿主机温控审计日志</h1>
+          <p class="exec-sub">结构化解析 <span class="mono">/tmp/qnap8528_fan.log</span> · 支持按事件类型筛选与 SSE 自动跟随</p>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <label style="display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:var(--ink-2);cursor:pointer;">
+            自动跟随 <button type="button" class="switch ${state.logFollow?'on':''}" id="logFollowBtn"></button>
+          </label>
+          <button type="button" class="btn btn-sm" id="copyLogBtn">复制全部 (${list.length} 行)</button>
+        </div>
+      </section>
+
+      <section class="sheet" style="overflow:hidden;">
+        <div class="sheet-head">
+          <div class="seg">
+            ${['ALL','RELOAD','STATE','INFO','TEST'].map(lv=>`<button type="button" data-lv="${lv}" class="${state.logLevel===lv?'active':''}">${lv}</button>`).join('')}
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <input class="inp" id="logQ" placeholder="搜索日志关键字 (如 rpm / Synced)..." value="${state.logQuery}" style="width:240px;font-weight:400;"/>
+            <div class="seg">
+              ${[100,300,500].map(n=>`<button type="button" data-ll="${n}" class="${state.logLimit===n?'active':''}">${n} 行</button>`).join('')}
+            </div>
+          </div>
+        </div>
+        <div style="max-height:60vh;overflow:auto;" id="logScroll">
+          <table class="dt" style="font-size:12.5px;">
+            <thead><tr><th style="width:110px;">时间</th><th style="width:96px;">事件类型</th><th>消息详情</th></tr></thead>
+            <tbody>
+              ${list.map(r => `<tr>
+                <td class="mono tnum" style="color:var(--ink-3);white-space:nowrap;">${fmtTime(r.ts)}</td>
+                <td><span class="badge ${lvBadge(r.level)} mono">${r.level}</span></td>
+                <td class="mono" style="font-size:12px;color:var(--ink-1);word-break:break-all;">${r.msg}</td>
+              </tr>`).join('') || `<tr><td colspan="3" style="text-align:center;color:var(--ink-3);padding:28px;">暂无匹配日志</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </section>`;
+  }
+
+  // ===== Chrome & Events =====
+  function updateTop() {
+    const c = cur();
+    document.getElementById('topQuickVal').textContent = `${c.temps.cpu_pkg.toFixed(1)}°C · ${c.fan.rpm} RPM`;
+    document.getElementById('topNightBtn').textContent = state.leds.nightMode ? `☀ ${state.leds.lastNonZero}%` : '☾ 熄灯';
+    document.getElementById('themeToggleBtn').textContent = state.dark ? '☀ 亮' : '☾ 暗';
+    const tc = document.getElementById('topTestChip');
+    if (state.fanTest.active) {
+      const rem = state.fanTest.phase === 'running' ? Math.max(0, Math.ceil((state.fanTest.expiresAt - Date.now())/1000)) + 's' : '切速中';
+      tc.style.display = 'inline-flex';
+      tc.innerHTML = `<span class="dot dot-violet"></span>试速 ${state.fanTest.targetRpm} RPM · ${rem}`;
+    } else tc.style.display = 'none';
+    document.querySelectorAll('.nav-tab').forEach(b => b.classList.toggle('active', b.dataset.view === state.view));
+  }
+
+  function render() {
+    const root = document.getElementById('appRoot');
+    if (state.view === 'overview') root.innerHTML = renderOverview();
+    else if (state.view === 'fan') root.innerHTML = renderFan();
+    else if (state.view === 'leds') root.innerHTML = renderLeds();
+    else if (state.view === 'hardware') root.innerHTML = renderHardware();
+    else if (state.view === 'logs') root.innerHTML = renderLogs();
+    bindEvents();
+  }
+
+  function bindEvents() {
+    document.querySelectorAll('[data-goto]').forEach(b => b.onclick = () => { state.view = b.dataset.goto; updateTop(); render(); });
+    const ovt = document.getElementById('ovTestBtn'); if (ovt) ovt.onclick = () => { state.view = 'fan'; updateTop(); startTest(1500, '总览快捷 1500 RPM'); };
+    document.querySelectorAll('[data-win]').forEach(b => b.onclick = () => { state.windowSec = +b.dataset.win; state.hoverIdx = null; render(); });
+    const pb = document.getElementById('pauseBtn'); if (pb) pb.onclick = () => { state.paused = !state.paused; state.frozen = state.paused ? clone(state.history) : null; render(); };
+    document.querySelectorAll('[data-ser]').forEach(b => b.onclick = () => { state.series[b.dataset.ser] = !state.series[b.dataset.ser]; render(); });
+    document.querySelectorAll('.corr-svg').forEach(svg => {
+      const src = state.paused && state.frozen ? state.frozen : state.history;
+      const cnt = src.filter(p => p.ts >= src[src.length-1].ts - state.windowSec*1000).length;
+      svg.onpointermove = (e) => {
+        const r = svg.getBoundingClientRect(), rel = ((e.clientX - r.left)/r.width)*1220;
+        const idx = Math.round(Math.max(0, Math.min(1, (rel - 48)/(1220 - 70))) * Math.max(0, cnt-1));
+        if (idx !== state.hoverIdx) { state.hoverIdx = idx; render(); }
+      };
+      svg.onpointerleave = () => { if (state.hoverIdx !== null) { state.hoverIdx = null; render(); } };
+    });
+    document.querySelectorAll('[data-df]').forEach(b => b.onclick = () => { state.diskFilter = b.dataset.df; render(); });
+    const rd = document.getElementById('refDiskBtn');
+    if (rd) rd.onclick = () => { state.diskRefreshing = true; render(); setTimeout(() => { state.disks.forEach(d => { if (!d.standby && d.temp) d.temp = +(d.temp + (Math.random()-0.5)*0.7).toFixed(1); }); state.diskRefreshing = false; toast('已刷新活跃盘温度（休眠盘未唤醒）'); render(); }, 600); };
+    document.querySelectorAll('[data-locate-led]').forEach(b => b.onclick = () => {
+      const led = state.leds.items.find(x => x.id === b.dataset.locateLed);
+      if (!led) return;
+      led.mode = led.mode === 'locate' ? (led.kind === 'm2ssd' ? 'green' : 'off') : 'locate';
+      toast(led.mode === 'locate' ? `已开启 ${led.label} 110ms 红闪定位` : `已恢复 ${led.label} 默认状态`);
+      render();
+    });
+
+    // Fan
+    document.querySelectorAll('[data-unit]').forEach(b => b.onclick = () => { state.unit = b.dataset.unit; render(); });
+    document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { state.draftCfg.mode = b.dataset.mode; render(); });
+    document.querySelectorAll('[data-ch]').forEach(b => b.onclick = () => { state.activeChannel = b.dataset.ch; render(); });
+    const rsb = document.getElementById('resetBtn'); if (rsb) rsb.onclick = () => { state.draftCfg = clone(state.savedCfg); toast('已还原策略草稿'); render(); };
+    const svb = document.getElementById('saveBtn'); if (svb) svb.onclick = saveConfig;
+    const fsl = document.getElementById('fixedSlider');
+    if (fsl) {
+      fsl.onpointerdown = () => { state.isDragging = true; };
+      fsl.oninput = () => {
+        state.isDragging = true;
+        state.draftCfg.fixed_pwm = state.unit==='rpm' ? rpmToPwm(+fsl.value) : +fsl.value;
+        const b = document.getElementById('fixedValBadge');
+        if (b) b.textContent = `${pwmToRpm(state.draftCfg.fixed_pwm)} RPM · PWM ${state.draftCfg.fixed_pwm} (${pwmPct(state.draftCfg.fixed_pwm)}%)`;
+      };
+      fsl.onchange = () => { state.isDragging = false; render(); };
+    }
+    const tfb = document.getElementById('testFixedBtn'); if (tfb) tfb.onclick = () => startTest(pwmToRpm(state.draftCfg.fixed_pwm), '固定档试速');
+    const tcb = document.getElementById('toggleChBtn');
+    if (tcb) tcb.onclick = () => {
+      const k = state.activeChannel;
+      if (state.draftCfg.curves[k].length) { state.stashed[k] = clone(state.draftCfg.curves[k]); state.draftCfg.curves[k] = []; }
+      else state.draftCfg.curves[k] = state.stashed[k]?.length ? clone(state.stashed[k]) : [{ temp: 50, pwm: state.draftCfg.min_pwm }, { temp: 75, pwm: 200 }];
+      render();
+    };
+    const apb = document.getElementById('addPtBtn');
+    if (apb) apb.onclick = () => {
+      const pts = state.draftCfg.curves[state.activeChannel];
+      if (!pts.length) pts.push({ temp: 55, pwm: state.draftCfg.min_pwm });
+      else { const l = pts[pts.length-1]; pts.push({ temp: Math.min(105, l.temp+5), pwm: Math.min(255, l.pwm+22) }); }
+      render();
+    };
+    document.querySelectorAll('[data-pt-t]').forEach(i => i.onchange = () => { const pts = state.draftCfg.curves[state.activeChannel]; pts[+i.dataset.ptT].temp = Math.max(20,Math.min(105,Math.round(+i.value))); pts.sort((a,b)=>a.temp-b.temp); render(); });
+    document.querySelectorAll('[data-pt-v]').forEach(i => i.onchange = () => { const pts = state.draftCfg.curves[state.activeChannel]; pts[+i.dataset.ptV].pwm = state.unit==='rpm'?rpmToPwm(Math.max(900,Math.min(2500,+i.value))):Math.max(40,Math.min(255,Math.round(+i.value))); render(); });
+    document.querySelectorAll('[data-pt-test]').forEach(b => b.onclick = () => startTest(+b.dataset.ptTest, '曲线节点试速'));
+    document.querySelectorAll('[data-pt-del]').forEach(b => b.onclick = () => { state.draftCfg.curves[state.activeChannel].splice(+b.dataset.ptDel, 1); render(); });
+    document.querySelectorAll('[data-tdur]').forEach(b => b.onclick = () => { state.testDuration = +b.dataset.tdur; render(); });
+    const tsl = document.getElementById('testSlider');
+    if (tsl) {
+      tsl.onpointerdown = () => { state.isDragging = true; };
+      tsl.oninput = () => { state.isDragging = true; state.customTestRpm = +tsl.value; const l = document.getElementById('testValLbl'); if (l) l.textContent = state.customTestRpm + ' RPM'; };
+      tsl.onchange = () => { state.isDragging = false; };
+    }
+    const rtb = document.getElementById('runTestBtn'); if (rtb) rtb.onclick = () => startTest(state.customTestRpm);
+    document.querySelectorAll('[data-prpm]').forEach(b => b.onclick = () => startTest(+b.dataset.prpm));
+    const stb = document.getElementById('stopTestBtn'); if (stb) stb.onclick = () => stopTest(false);
+    const tcal = document.getElementById('toggleCalBtn'); if (tcal) tcal.onclick = () => { state.showCal = !state.showCal; render(); };
+
+    const bp = (id, fn) => { const e = document.getElementById(id); if (e) e.onchange = () => { fn(+e.value); render(); }; };
+    bp('pMin', v => state.draftCfg.min_pwm = state.unit==='rpm'?rpmToPwm(Math.max(900,Math.min(2500,v))):Math.max(40,Math.min(255,v)));
+    bp('pMax', v => state.draftCfg.max_pwm = state.unit==='rpm'?rpmToPwm(Math.max(900,Math.min(2500,v))):Math.max(40,Math.min(255,v)));
+    bp('pDown', v => state.draftCfg.down_step = Math.max(1,Math.min(255,v)));
+    bp('pHyst', v => state.draftCfg.hysteresis = Math.max(0,Math.min(50,v)));
+    bp('pInt', v => state.draftCfg.interval = Math.max(1,Math.min(60,v)));
+    bp('pDisk', v => state.draftCfg.disk_interval = Math.max(10,Math.min(600,v)));
+
+    // Draggable SVG Curve (smooth in-place DOM updates during drag)
+    const svgB = document.getElementById('curveSvgB');
+    if (svgB) {
+      const W = 680, H = 300, P = { l: 50, r: 24, t: 22, b: 34 }, PW = W-P.l-P.r, PH = H-P.t-P.b;
+      const isRpm = state.unit === 'rpm';
+      const xF = (t) => P.l + ((Math.max(20,Math.min(105,t))-20)/85)*PW;
+      const yF = (v) => isRpm ? P.t+PH-((Math.max(700,Math.min(2500,v))-700)/1800)*PH : P.t+PH-(Math.max(0,Math.min(255,v))/255)*PH;
+      const toS = (e) => { const r = svgB.getBoundingClientRect(); return { x: ((e.clientX-r.left)/r.width)*W, y: ((e.clientY-r.top)/r.height)*H }; };
+      const updateInPlace = (idx) => {
+        const pts = state.draftCfg.curves[state.activeChannel];
+        const nodes = pts.map(p => ({ temp: p.temp, pwm: p.pwm, val: isRpm ? pwmToRpm(p.pwm) : p.pwm }));
+        const g = svgB.querySelector(`.cnode[data-idx="${idx}"]`);
+        if (g && nodes[idx]) {
+          const cx = xF(nodes[idx].temp).toFixed(1), cy = yF(nodes[idx].val).toFixed(1);
+          g.querySelector('.nhit')?.setAttribute('cx', cx);
+          g.querySelector('.nhit')?.setAttribute('cy', cy);
+          const dot = g.querySelector('.ndot');
+          if (dot) { dot.setAttribute('cx', cx); dot.setAttribute('cy', cy); dot.setAttribute('r', '7.2'); }
+          const lbl = g.querySelector('.nlbl');
+          if (lbl) {
+            lbl.setAttribute('x', cx); lbl.setAttribute('y', (+cy - 11).toFixed(1));
+            lbl.setAttribute('text-anchor', +cx > W - 70 ? 'end' : 'middle');
+            lbl.textContent = `${nodes[idx].temp}°:${nodes[idx].val}`;
+          }
+        }
+        const polyEl = svgB.querySelector('#cPoly');
+        if (polyEl && nodes.length) {
+          const a = nodes.map(n => `${xF(n.temp).toFixed(1)},${yF(n.val).toFixed(1)}`);
+          if (nodes[nodes.length-1].temp < 105) a.push(`${xF(105).toFixed(1)},${yF(nodes[nodes.length-1].val).toFixed(1)}`);
+          polyEl.setAttribute('points', a.join(' '));
+        }
+        const lh = svgB.querySelector('#cLeadH'), lv = svgB.querySelector('#cLeadV');
+        if (lh && lv && nodes.length) {
+          const x0 = xF(nodes[0].temp).toFixed(1), y0 = yF(nodes[0].val).toFixed(1);
+          lh.setAttribute('x2', x0); lv.setAttribute('x1', x0); lv.setAttribute('x2', x0); lv.setAttribute('y2', y0);
+        }
+        const tNow = cur().temps[state.activeChannel];
+        if (tNow != null && nodes.length) {
+          const lp = evalCurve(pts, tNow), lr = lp > 0 ? pwmToRpm(lp) : 0;
+          const ly = yF(isRpm ? (lp > 0 ? lr : 700) : lp).toFixed(1);
+          svgB.querySelector('#cLiveHalo')?.setAttribute('cy', ly);
+          svgB.querySelector('#cLiveDot')?.setAttribute('cy', ly);
+          const lvt = svgB.querySelector('#cLiveVal');
+          if (lvt) lvt.textContent = lp === 0 ? '低于首点 (不提速)' : `${lr} RPM · PWM ${lp}`;
+        }
+        const tI = document.querySelector(`[data-pt-t="${idx}"]`);
+        const vI = document.querySelector(`[data-pt-v="${idx}"]`);
+        if (tI && nodes[idx]) tI.value = nodes[idx].temp;
+        if (vI && nodes[idx]) vI.value = nodes[idx].val;
+      };
+
+      svgB.querySelectorAll('.cnode').forEach(g => {
+        g.onpointerdown = (e) => {
+          e.preventDefault(); e.stopPropagation();
+          const dragI = +g.dataset.idx;
+          state.isDragging = true;
+          let moved = false;
+          const onMove = (ev) => {
+            ev.preventDefault();
+            const p = toS(ev), pts = state.draftCfg.curves[state.activeChannel];
+            if (!pts[dragI]) return;
+            const minT = dragI>0 ? pts[dragI-1].temp+1 : 20, maxT = dragI<pts.length-1 ? pts[dragI+1].temp-1 : 105;
+            const nt = Math.max(minT, Math.min(maxT, Math.round(20 + ((p.x-P.l)/PW)*85)));
+            const ry = Math.max(0, Math.min(1, (P.t+PH-p.y)/PH));
+            const np = isRpm ? rpmToPwm(Math.max(900,Math.min(2500,Math.round((700+ry*1800)/10)*10))) : Math.max(40,Math.min(255,Math.round(ry*255)));
+            pts[dragI] = { temp: nt, pwm: np };
+            moved = true;
+            updateInPlace(dragI);
+          };
+          const onUp = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            window.removeEventListener('pointercancel', onUp);
+            state.isDragging = false;
+            if (moved) { state.justDragged = true; setTimeout(() => { state.justDragged = false; }, 120); }
+            render();
+          };
+          window.addEventListener('pointermove', onMove, { passive: false });
+          window.addEventListener('pointerup', onUp);
+          window.addEventListener('pointercancel', onUp);
+        };
+        g.ondblclick = (e) => { e.stopPropagation(); state.draftCfg.curves[state.activeChannel].splice(+g.dataset.idx, 1); render(); };
+      });
+      svgB.onclick = (e) => {
+        if (state.isDragging || state.justDragged) return;
+        const p = toS(e);
+        if (p.x < P.l || p.x > P.l+PW || p.y < P.t || p.y > P.t+PH) return;
+        const nt = Math.round(20 + ((p.x-P.l)/PW)*85), pts = state.draftCfg.curves[state.activeChannel];
+        if (pts.some(x => x.temp === nt)) return;
+        const ry = Math.max(0, Math.min(1, (P.t+PH-p.y)/PH));
+        const np = isRpm ? rpmToPwm(Math.max(900,Math.min(2500,Math.round((700+ry*1800)/10)*10))) : Math.max(40,Math.min(255,Math.round(ry*255)));
+        pts.push({ temp: nt, pwm: np }); pts.sort((a,b)=>a.temp-b.temp); render();
+      };
+    }
+
+    // LEDs
+    const il = document.getElementById('initLedBtn'); if (il) il.onclick = () => { state.leds.coldBoot = false; state.leds.panelBrightness = 80; state.leds.nightMode = false; state.leds.items[0].mode = 'green'; toast('已初始化推荐灯光 (80% + 状态绿灯)'); updateTop(); render(); };
+    const nl = document.getElementById('nightLedBtn'); if (nl) nl.onclick = toggleNight;
+    const rl = document.getElementById('resetLedBtn'); if (rl) rl.onclick = () => { state.leds.items.forEach(i => { if (i.kind==='hdd'||i.kind==='usb') i.mode='off'; if (i.kind==='m2ssd') i.mode='green'; }); toast('已恢复盘位/USB 默认灯光'); render(); };
+    const bs = document.getElementById('brightSlider');
+    if (bs) {
+      bs.onpointerdown = () => { state.isDragging = true; };
+      bs.oninput = () => {
+        state.isDragging = true;
+        const v = +bs.value; state.leds.panelBrightness = v; state.leds.nightMode = v === 0;
+        if (v > 0) state.leds.lastNonZero = v;
+        const bb = document.getElementById('brightBadge');
+        if (bb) { bb.textContent = v === 0 ? '夜间熄灯 0%' : v + '%'; bb.className = 'badge ' + (v === 0 ? 'b-violet' : 'b-ok'); }
+        updateTop(); syncLampsInPlace();
+      };
+      bs.onchange = () => { state.isDragging = false; render(); };
+    }
+    document.querySelectorAll('[data-bp]').forEach(b => b.onclick = () => { const v = +b.dataset.bp; state.leds.panelBrightness = v; state.leds.lastNonZero = v; state.leds.nightMode = false; updateTop(); render(); });
+    document.querySelectorAll('[data-sel-led]').forEach(el => el.onclick = () => { state.leds.selectedId = el.dataset.selLed; render(); });
+    document.querySelectorAll('[data-q-loc]').forEach(b => b.onclick = (e) => { e.stopPropagation(); const it = state.leds.items.find(x=>x.id===b.dataset.qLoc); if (it) { it.mode = it.mode==='locate'?(it.kind==='m2ssd'?'green':'off'):'locate'; render(); } });
+    document.querySelectorAll('[data-set-led]').forEach(b => b.onclick = () => { const [id,m] = b.dataset.setLed.split(':'); const it = state.leds.items.find(x=>x.id===id); if (it) { it.mode = m; state.leds.coldBoot = false; render(); } });
+    const lds = document.getElementById('ledDelaySl');
+    if (lds) {
+      lds.onpointerdown = () => { state.isDragging = true; };
+      lds.oninput = () => {
+        state.isDragging = true;
+        const it = state.leds.items.find(x=>x.id===state.leds.selectedId);
+        if (it) {
+          it.delay = +lds.value;
+          const lbl = document.getElementById('ledDelayLbl');
+          if (lbl) lbl.textContent = `${it.delay} ms ${it.delay===it.hwMs?'(EC 硬件)':''}`;
+          syncLampsInPlace();
+        }
+      };
+      lds.onchange = () => { state.isDragging = false; render(); };
+    }
+    document.querySelectorAll('[data-led-ms]').forEach(b => b.onclick = () => { const it = state.leds.items.find(x=>x.id===state.leds.selectedId); if (it) { it.delay = +b.dataset.ledMs; render(); } });
+
+    // Hardware
+    const rhw = document.getElementById('refHwBtn'); if (rhw) rhw.onclick = () => { state.hw.refreshing = true; render(); setTimeout(()=>{ state.hw.refreshing = false; state.hw.loadedAt = Date.now(); toast('已完成 EC / VPD 加锁重读'); render(); }, 1000); };
+    document.querySelectorAll('[data-cp]').forEach(b => b.onclick = () => { navigator.clipboard?.writeText(b.dataset.cp).catch(()=>{}); toast('已复制 ' + b.dataset.cp); });
+
+    // Logs
+    document.querySelectorAll('[data-lv]').forEach(b => b.onclick = () => { state.logLevel = b.dataset.lv; render(); });
+    document.querySelectorAll('[data-ll]').forEach(b => b.onclick = () => { state.logLimit = +b.dataset.ll; render(); });
+    const lq = document.getElementById('logQ'); if (lq) lq.oninput = () => { state.logQuery = lq.value; render(); const e = document.getElementById('logQ'); e?.focus(); e?.setSelectionRange(e.value.length, e.value.length); };
+    const lf = document.getElementById('logFollowBtn'); if (lf) lf.onclick = () => { state.logFollow = !state.logFollow; render(); };
+    const cl = document.getElementById('copyLogBtn'); if (cl) cl.onclick = () => { navigator.clipboard?.writeText(state.logs.map(r=>`${fmtTime(r.ts)} [${r.level}] ${r.msg}`).join('\n')).catch(()=>{}); toast('已复制日志'); };
+    const lsc = document.getElementById('logScroll'); if (lsc && state.logFollow) lsc.scrollTop = lsc.scrollHeight;
+  }
+
+  document.querySelectorAll('.nav-tab').forEach(b => b.onclick = () => { state.view = b.dataset.view; updateTop(); render(); });
+  document.getElementById('topNightBtn').onclick = toggleNight;
+  document.getElementById('topTestChip').onclick = () => { state.view = 'fan'; updateTop(); render(); };
+  document.getElementById('themeToggleBtn').onclick = () => { state.dark = !state.dark; document.documentElement.classList.toggle('dark', state.dark); updateTop(); };
+
+  window.addEventListener('pointerup', () => { state.isDragging = false; });
+  window.addEventListener('pointercancel', () => { state.isDragging = false; });
+
+  setInterval(() => {
+    state.tick++;
+    const s = sample(Date.now(), state.tick);
+    state.history.push(s); if (state.history.length > 120) state.history.shift();
+    if (state.fanTest.active && state.fanTest.phase === 'running' && Date.now() >= state.fanTest.expiresAt) { stopTest(true); return; }
+    if (state.tick % 5 === 0) addLog('STATE', `mode=${state.savedCfg.mode} cpu_pkg=${s.temps.cpu_pkg}C sys=${s.temps.sys}C case=${s.temps.case}C target_pwm=${s.fan.pwm} rpm=${s.fan.rpm}`);
+    updateTop();
+    if (!state.isDragging && (!document.activeElement || document.activeElement.tagName !== 'INPUT')) render();
+  }, 2000);
+
+  updateTop(); render();
+})();
+</script>
+</body>
+</html>

@@ -1,21 +1,28 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
-import { fetchFanConfig, refreshDisks, setNightMode } from '../api/client'
+import { RouterLink, useRouter } from 'vue-router'
+import { fetchFanConfig, refreshDisks, setNightMode, startFanTest } from '../api/client'
 import type { FanConfigResponse } from '../api/types'
 import AlertBanners from '../components/AlertBanners.vue'
 import TrendChart from '../components/TrendChart.vue'
+import { useSystemInfo } from '../composables/useSystemInfo'
 import {
   onFanConfigUpdated,
   setDisksSnapshot,
+  setFanTestStatus,
   setLEDSnapshot,
   useTelemetry,
 } from '../composables/useTelemetry'
+import { CHANNEL_DEFS, DEFAULT_CALIBRATION_POINTS, evalAllChannels, pwmToRpm } from '../utils/fanCurve'
 
+const router = useRouter()
 const { latest, history, ledSnapshot, disksSnapshot } = useTelemetry()
+const { fanWritable } = useSystemInfo()
+
 const fanConfig = ref<FanConfigResponse | null>(null)
 const diskRefreshing = ref(false)
 const nightBusy = ref(false)
+const quickTestBusy = ref(false)
 
 async function loadFanSummary() {
   try {
@@ -47,6 +54,22 @@ async function handleQuickNightToggle() {
   }
 }
 
+async function handleQuickTest1500() {
+  if (!fanWritable.value || quickTestBusy.value) return
+  quickTestBusy.value = true
+  try {
+    const st = await startFanTest({
+      rpm: 1500,
+      duration_sec: 30,
+      label: '概览快捷 1500 RPM',
+    })
+    setFanTestStatus(st)
+    void router.push('/fan')
+  } finally {
+    quickTestBusy.value = false
+  }
+}
+
 let stopListen: (() => void) | null = null
 
 onMounted(() => {
@@ -60,33 +83,73 @@ onUnmounted(() => {
   stopListen?.()
 })
 
-const controlBadge = computed(() => {
+const controlText = computed(() => {
   const mode = latest.value?.fan.control_mode
   const confMode = fanConfig.value?.mode
-  if (mode === 'ec_auto') {
-    return {
-      text: 'EC 原厂接管',
-      cls: 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300',
-    }
-  }
-  if (mode === 'host_script') {
-    const suffix = confMode ? ` · ${confMode}` : ''
-    return {
-      text: `脚本接管${suffix}`,
-      cls: 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300',
-    }
-  }
-  return {
-    text: '控制权未知',
-    cls: 'border-slate-300 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300',
-  }
+  if (mode === 'ec_auto') return 'EC 接管'
+  if (mode === 'host_script') return confMode ? `脚本 · ${confMode}` : '脚本接管'
+  return '未知'
 })
 
-function tempColorClass(t: number | null): string {
-  if (t === null) return 'text-slate-400'
-  if (t >= 85) return 'text-rose-600 dark:text-rose-400'
-  if (t >= 70) return 'text-amber-600 dark:text-amber-400'
-  return 'text-slate-900 dark:text-slate-100'
+const calPoints = computed(() =>
+  fanConfig.value?.calibration.points?.length
+    ? fanConfig.value.calibration.points
+    : DEFAULT_CALIBRATION_POINTS,
+)
+
+const evalSummary = computed(() => {
+  if (!fanConfig.value) return null
+  return evalAllChannels(fanConfig.value, latest.value?.temperatures)
+})
+
+const dominantLabel = computed(() => {
+  const key = evalSummary.value?.dominantChannel
+  if (!key) return null
+  return CHANNEL_DEFS.find((c) => c.key === key)?.label ?? key
+})
+
+const memSummary = computed(() => {
+  const sys = latest.value?.system
+  if (!sys?.mem_total_mb) return '--'
+  const u = ((sys.mem_used_mb ?? 0) / 1024).toFixed(1)
+  const t = (sys.mem_total_mb / 1024).toFixed(1)
+  return `${u}/${t} GB`
+})
+
+const panelBrightnessLabel = computed(() => {
+  const led = ledSnapshot.value
+  if (!led || !led.available) return '--'
+  if (led.night_mode) return '0% (夜间)'
+  const panel = led.items.find((i) => i.kind === 'panel_brightness')
+  if (!panel?.synced) return '未同步'
+  const b = led.panel_brightness
+  return b !== null && b !== undefined ? `${b}%` : '--'
+})
+
+function tempColor(t: number | null | undefined): string {
+  if (t === null || t === undefined) return 'var(--qb-text-3)'
+  if (t >= 85) return 'var(--qb-rose)'
+  if (t >= 70) return 'var(--qb-amber)'
+  return 'var(--qb-text-1)'
+}
+
+function diskTempColor(t: number | null | undefined): string {
+  if (t === null || t === undefined) return 'var(--qb-text-3)'
+  if (t >= 55) return 'var(--qb-rose)'
+  if (t >= 45) return 'var(--qb-amber)'
+  return 'var(--qb-text-1)'
+}
+
+function diskBarColor(t: number | null, kind: 'hdd' | 'nvme'): string {
+  if (t === null) return 'var(--qb-text-3)'
+  if (t >= 55) return 'var(--qb-rose)'
+  if (t >= 45) return 'var(--qb-amber)'
+  return kind === 'nvme' ? 'var(--qb-teal)' : 'var(--qb-accent)'
+}
+
+function diskBarPct(t: number | null): number {
+  if (t === null) return 0
+  return Math.min(100, Math.max(8, ((t - 20) / 40) * 100))
 }
 
 function fmtTemp(t: number | null | undefined): string {
@@ -95,277 +158,377 @@ function fmtTemp(t: number | null | undefined): string {
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
+  <div class="flex flex-col gap-3.5">
     <AlertBanners />
 
-    <!-- KPI Cards Grid (Phase 2 disk/LED quick cards slot cleanly into this grid) -->
-    <div class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
-      <!-- 1. Fan KPI Card -->
-      <article class="flex flex-col justify-between gap-2.5 rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/75">
-        <div class="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-          <span>机箱风扇 (fan1)</span>
+    <!-- Unified 5-Column Hairline Telemetry Ribbon -->
+    <section class="qb-ribbon overview-ribbon">
+      <!-- 1. Fan KPI -->
+      <div class="qb-ribbon-cell">
+        <div class="qb-cell-k">
+          <span>机箱风扇 · fan1</span>
           <span
-            class="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium"
-            :class="
-              latest?.fan.fault === true
-                ? 'border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-400'
-                : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-            "
+            class="qb-tag"
+            :class="latest?.fan.fault === true ? 'qb-tag-hot' : 'qb-tag-ok'"
           >
             {{ latest?.fan.fault === true ? '▲ 故障' : '● 正常' }}
           </span>
         </div>
 
-        <div class="flex items-baseline justify-between gap-2">
-          <div class="text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-slate-100">
+        <div>
+          <span class="qb-hero-num">
             {{ latest?.fan.rpm !== null && latest?.fan.rpm !== undefined ? latest.fan.rpm.toLocaleString() : '--' }}
-            <span class="ml-1 text-xs font-medium text-slate-500 dark:text-slate-400">RPM</span>
-          </div>
-          <span class="inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium" :class="controlBadge.cls">
-            {{ controlBadge.text }}
           </span>
+          <span class="qb-hero-unit">RPM</span>
         </div>
 
-        <div class="space-y-1.5">
-          <div class="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+        <div class="flex flex-col gap-1.5">
+          <div class="qb-bar-track">
             <div
-              class="h-full rounded-full bg-emerald-500 transition-all duration-300"
+              class="qb-bar-fill"
+              style="background: var(--qb-emerald)"
               :style="{ width: `${Math.min(100, Math.max(0, latest?.fan.pwm_percent ?? 0))}%` }"
             ></div>
           </div>
-          <div class="flex items-center justify-between text-xs tabular-nums text-slate-500 dark:text-slate-400">
+          <div class="qb-sub-line qb-mono tabular-nums">
             <span>
-              PWM <strong class="text-slate-700 dark:text-slate-200">{{ latest?.fan.pwm ?? '--' }}</strong> / 255
+              PWM {{ latest?.fan.pwm ?? '--' }}/255
               ({{ latest?.fan.pwm_percent !== null && latest?.fan.pwm_percent !== undefined ? latest.fan.pwm_percent + '%' : '--' }})
             </span>
-            <code>enable={{ latest?.fan.pwm_enable ?? '--' }}</code>
+            <span>{{ controlText }}</span>
           </div>
         </div>
-      </article>
+      </div>
 
-      <!-- 2. CPU Temp Card -->
-      <article class="flex flex-col justify-between gap-2.5 rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/75">
-        <div class="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-          <span>CPU 温度 (coretemp)</span>
-          <span class="tabular-nums text-[11px] text-sky-600 dark:text-sky-400">
+      <!-- 2. CPU Package & Cores -->
+      <div class="qb-ribbon-cell">
+        <div class="qb-cell-k">
+          <span>CPU 封装 · coretemp</span>
+          <span class="qb-mono tabular-nums text-[11px]" style="color: var(--qb-accent)">
             最高核 {{ fmtTemp(latest?.temperatures.cpu_max) }}°C
           </span>
         </div>
 
-        <div
-          class="text-2xl font-bold tracking-tight tabular-nums"
-          :class="tempColorClass(latest?.temperatures.cpu_pkg ?? null)"
-        >
-          {{ fmtTemp(latest?.temperatures.cpu_pkg) }}
-          <span class="ml-1 text-xs font-medium text-slate-500 dark:text-slate-400">°C 封装</span>
-        </div>
-
-        <div class="grid grid-cols-4 gap-1.5">
-          <div
-            v-for="(core, idx) in (latest?.temperatures.cpu_cores.length ? latest.temperatures.cpu_cores : [null, null, null, null])"
-            :key="idx"
-            class="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-1 text-center text-[11px] tabular-nums dark:border-slate-800 dark:bg-slate-950/60"
+        <div>
+          <span
+            class="qb-hero-num"
+            :style="{ color: tempColor(latest?.temperatures.cpu_pkg) }"
           >
-            <div class="text-[10px] text-slate-400">C{{ idx }}</div>
-            <div class="font-semibold" :class="tempColorClass(core)">
-              {{ core === null ? '--' : `${Math.round(core)}°` }}
-            </div>
-          </div>
-        </div>
-      </article>
-
-      <!-- 3. Motherboard & Case Temps Card -->
-      <article class="flex flex-col justify-between gap-2.5 rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/75">
-        <div class="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-          <span>主板与机箱 (qnap8528)</span>
-          <span class="text-[11px] text-slate-400">已忽略占位节点</span>
-        </div>
-
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <div class="text-[11px] text-slate-500 dark:text-slate-400">主板 SYS</div>
-            <div
-              class="text-2xl font-bold tracking-tight tabular-nums"
-              :class="tempColorClass(latest?.temperatures.sys ?? null)"
-            >
-              {{ fmtTemp(latest?.temperatures.sys) }}<span class="ml-0.5 text-xs font-medium text-slate-400">°C</span>
-            </div>
-          </div>
-          <div>
-            <div class="text-[11px] text-slate-500 dark:text-slate-400">机箱 CASE</div>
-            <div
-              class="text-2xl font-bold tracking-tight tabular-nums"
-              :class="tempColorClass(latest?.temperatures.case ?? null)"
-            >
-              {{ fmtTemp(latest?.temperatures.case) }}<span class="ml-0.5 text-xs font-medium text-slate-400">°C</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-          <span class="tabular-nums">
-            <template v-if="latest?.temperatures.hdd_max !== null && latest?.temperatures.hdd_max !== undefined">
-              HDD {{ latest.temperatures.hdd_max.toFixed(1) }}°C
-            </template>
-            <template v-if="latest?.temperatures.nvme_max !== null && latest?.temperatures.nvme_max !== undefined">
-              <template v-if="latest?.temperatures.hdd_max !== null && latest?.temperatures.hdd_max !== undefined"> · </template>
-              NVMe {{ latest.temperatures.nvme_max.toFixed(1) }}°C
-            </template>
-            <template
-              v-if="
-                (latest?.temperatures.hdd_max === null || latest?.temperatures.hdd_max === undefined) &&
-                (latest?.temperatures.nvme_max === null || latest?.temperatures.nvme_max === undefined)
-              "
-            >
-              硬盘温度见下方列表
-            </template>
+            {{ fmtTemp(latest?.temperatures.cpu_pkg) }}
           </span>
+          <span class="qb-hero-unit">°C</span>
+        </div>
+
+        <div class="grid grid-cols-4 gap-1.5 qb-mono tabular-nums">
+          <div
+            v-for="(core, idx) in (latest?.temperatures.cpu_cores.length ? latest.temperatures.cpu_cores.slice(0, 8) : [null, null, null, null])"
+            :key="idx"
+            class="flex flex-col gap-0.5 rounded-[var(--qb-radius-xs)] border border-[var(--qb-border)] bg-[var(--qb-bg-subtle)] px-1.5 py-1"
+          >
+            <span class="text-[10px] text-[var(--qb-text-3)]">C{{ idx }}</span>
+            <span class="text-[11px] font-semibold" :style="{ color: tempColor(core) }">
+              {{ core === null ? '--' : `${Math.round(core)}°` }}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. Mainboard SYS & Case -->
+      <div class="qb-ribbon-cell">
+        <div class="qb-cell-k">
+          <span>主板 &amp; 机箱 · EC</span>
+          <span class="qb-mono text-[11px] text-[var(--qb-text-3)]">qnap8528</span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <div class="text-[10.5px] text-[var(--qb-text-3)]">主板 SYS</div>
+            <div class="qb-hero-num-sm" :style="{ color: tempColor(latest?.temperatures.sys) }">
+              {{ fmtTemp(latest?.temperatures.sys) }}<span class="qb-hero-unit">°</span>
+            </div>
+          </div>
+          <div>
+            <div class="text-[10.5px] text-[var(--qb-text-3)]">机箱 CASE</div>
+            <div class="qb-hero-num-sm" :style="{ color: tempColor(latest?.temperatures.case) }">
+              {{ fmtTemp(latest?.temperatures.case) }}<span class="qb-hero-unit">°</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="qb-sub-line qb-mono tabular-nums">
+          <span>HDD 峰 {{ fmtTemp(latest?.temperatures.hdd_max ?? disksSnapshot?.hdd_max) }}°C</span>
+          <span>NVMe 峰 {{ fmtTemp(latest?.temperatures.nvme_max ?? disksSnapshot?.nvme_max) }}°C</span>
+        </div>
+      </div>
+
+      <!-- 4. Host Load & Disk Throughput -->
+      <div class="qb-ribbon-cell">
+        <div class="qb-cell-k">
+          <span>主机负载与吞吐</span>
+          <span class="qb-mono tabular-nums text-[11px] text-[var(--qb-text-3)]">{{ memSummary }}</span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <div class="text-[10.5px] text-[var(--qb-text-3)]">CPU 占用</div>
+            <div class="qb-hero-num-sm">
+              {{ latest?.system?.cpu_usage_percent !== null && latest?.system?.cpu_usage_percent !== undefined ? Math.round(latest.system.cpu_usage_percent) : '--' }}<span class="qb-hero-unit">%</span>
+            </div>
+          </div>
+          <div>
+            <div class="text-[10.5px] text-[var(--qb-text-3)]">内存占用</div>
+            <div class="qb-hero-num-sm">
+              {{ latest?.system?.mem_usage_percent !== null && latest?.system?.mem_usage_percent !== undefined ? Math.round(latest.system.mem_usage_percent) : '--' }}<span class="qb-hero-unit">%</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="qb-sub-line qb-mono tabular-nums">
+          <span style="color: var(--qb-cyan)">
+            读 {{ latest?.system?.disk_read_mbs !== null && latest?.system?.disk_read_mbs !== undefined ? latest.system.disk_read_mbs.toFixed(1) : '--' }} MB/s
+          </span>
+          <span style="color: var(--qb-orange)">
+            写 {{ latest?.system?.disk_write_mbs !== null && latest?.system?.disk_write_mbs !== undefined ? latest.system.disk_write_mbs.toFixed(1) : '--' }} MB/s
+          </span>
+        </div>
+      </div>
+
+      <!-- 5. Thermal Protection & Front Panel Quick Actions -->
+      <div class="qb-ribbon-cell overview-ribbon-last">
+        <div class="qb-cell-k">
+          <span>热保护 &amp; 面板灯</span>
+          <span
+            class="qb-tag"
+            :class="(latest?.cpu.package_throttle_count ?? 0) > 0 ? 'qb-tag-warn' : 'qb-tag-ok'"
+          >
+            {{ (latest?.cpu.package_throttle_count ?? 0) > 0 ? '已降频' : '零降频' }}
+          </span>
+        </div>
+
+        <div class="space-y-0.5 text-xs text-[var(--qb-text-2)]">
+          <div>
+            降频计数
+            <strong class="qb-mono tabular-nums text-[var(--qb-text-1)]">
+              {{ latest?.cpu.package_throttle_count ?? '--' }}
+            </strong>
+            次
+          </div>
+          <div>
+            面板亮度
+            <strong class="qb-mono tabular-nums text-[var(--qb-text-1)]">
+              {{ panelBrightnessLabel }}
+            </strong>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap gap-1.5">
+          <RouterLink to="/fan" class="qb-btn qb-btn-xs">调曲线 →</RouterLink>
           <button
             v-if="ledSnapshot?.writable"
             type="button"
             :disabled="nightBusy"
-            class="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 transition hover:bg-slate-100 disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            class="qb-btn qb-btn-xs"
             @click="handleQuickNightToggle"
           >
-            {{
-              ledSnapshot.night_mode
-                ? `☀ 恢复面板灯 (${ledSnapshot.last_non_zero_brightness}%)`
-                : '☾ 夜间熄灯'
-            }}
+            {{ ledSnapshot.night_mode ? '☀ 恢复灯' : '☾ 熄灯' }}
           </button>
-        </div>
-      </article>
-
-      <!-- 4. Thermal Throttle & Config Card -->
-      <article class="flex flex-col justify-between gap-2.5 rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/75">
-        <div class="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-          <span>过热降频与配置</span>
-          <span
-            class="inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium"
-            :class="
-              (latest?.cpu.package_throttle_count ?? 0) > 0
-                ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
-                : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-            "
-          >
-            {{ (latest?.cpu.package_throttle_count ?? 0) > 0 ? '已触发降频' : '零降频' }}
-          </span>
-        </div>
-
-        <div class="text-2xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-slate-100">
-          {{ latest?.cpu.package_throttle_count ?? '--' }}
-          <span class="ml-1 text-xs font-medium text-slate-500 dark:text-slate-400">次累计降频</span>
-        </div>
-
-        <div class="flex items-center justify-between gap-2 text-xs">
-          <span class="truncate text-slate-500 dark:text-slate-400">
-            <template v-if="fanConfig">
-              [{{ fanConfig.min_pwm }}, {{ fanConfig.max_pwm }}] · 滞回 {{ fanConfig.hysteresis }}°C · {{ fanConfig.interval }}s
-            </template>
-            <template v-else>
-              未加载 fan.conf
-            </template>
-          </span>
-          <RouterLink
-            to="/fan"
-            class="shrink-0 font-medium text-sky-600 hover:text-sky-500 dark:text-sky-400"
-          >
-            调曲线 →
-          </RouterLink>
-        </div>
-      </article>
-    </div>
-
-    <!-- Disk Temperatures Section (Zero-priv hwmon + optional host file / standby-safe smartctl) -->
-    <section class="rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900/75">
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap items-center gap-2">
-          <h2 class="text-sm font-semibold text-slate-900 dark:text-slate-100">硬盘温度（SATA / NVMe）</h2>
-          <span
-            v-if="disksSnapshot?.hdd_max !== null && disksSnapshot?.hdd_max !== undefined"
-            class="inline-flex rounded-full border border-rose-500/35 bg-rose-500/10 px-2 py-0.5 text-[11px] font-medium tabular-nums text-rose-700 dark:text-rose-300"
-          >
-            HDD 最高 {{ disksSnapshot.hdd_max.toFixed(1) }}°C
-          </span>
-          <span
-            v-if="disksSnapshot?.nvme_max !== null && disksSnapshot?.nvme_max !== undefined"
-            class="inline-flex rounded-full border border-teal-500/35 bg-teal-500/10 px-2 py-0.5 text-[11px] font-medium tabular-nums text-teal-700 dark:text-teal-300"
-          >
-            NVMe 最高 {{ disksSnapshot.nvme_max.toFixed(1) }}°C
-          </span>
-        </div>
-
-        <div class="flex items-center gap-2 text-xs">
-          <span v-if="disksSnapshot?.sources?.length" class="text-[11px] text-slate-400">
-            来源：{{ disksSnapshot.sources.join(' + ') }} · 每 {{ disksSnapshot.poll_interval_sec }}s
-          </span>
-          <button
-            type="button"
-            :disabled="diskRefreshing"
-            class="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-100 disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-            @click="handleRefreshDisks"
-          >
-            {{ diskRefreshing ? '采集中...' : '↻ 刷新盘温' }}
-          </button>
-        </div>
-      </div>
-
-      <div
-        v-if="disksSnapshot && disksSnapshot.items.length > 0"
-        class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3"
-      >
-        <div
-          v-for="disk in disksSnapshot.items"
-          :key="disk.device"
-          class="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-950/50"
-        >
-          <div class="min-w-0">
-            <div class="flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-100">
-              <code class="font-mono">{{ disk.device }}</code>
-              <span class="rounded bg-slate-200/80 px-1.5 py-0.2 text-[10px] uppercase text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                {{ disk.kind }}
-              </span>
-            </div>
-            <div class="truncate text-[11px] text-slate-400">
-              {{ disk.model || disk.source }}
-            </div>
-          </div>
-
-          <div class="shrink-0 text-right tabular-nums">
-            <span
-              v-if="disk.standby"
-              class="inline-flex rounded-full border border-indigo-500/35 bg-indigo-500/10 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:text-indigo-300"
-            >
-              ☾ 休眠
-            </span>
-            <span
-              v-else-if="disk.temp_c !== null"
-              class="text-base font-bold"
-              :class="disk.temp_c >= 55 ? 'text-rose-600 dark:text-rose-400' : disk.temp_c >= 45 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-slate-100'"
-            >
-              {{ disk.temp_c.toFixed(1) }}<span class="ml-0.5 text-[11px] font-normal text-slate-400">°C</span>
-            </span>
-            <span v-else class="text-slate-400">--</span>
-          </div>
-        </div>
-      </div>
-
-      <p v-else class="text-xs text-slate-500 dark:text-slate-400">
-        暂未检测到可读硬盘温度节点（默认零特权自动探测内核 <code>nvme</code> / <code>drivetemp</code> hwmon 及可选 <code>/host/tmp/qnap8528_disks.json</code>；如需容器直读 SATA/NVMe SMART，可在 <code>docker-compose.yml</code> 启用 <code>Q8528_DISK_SMARTCTL=true</code> 并映射实际存在的磁盘设备）。
-      </p>
-
-      <div
-        v-if="disksSnapshot?.warnings?.length"
-        role="status"
-        class="mt-2.5 space-y-1 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300"
-      >
-        <div v-for="(w, idx) in disksSnapshot.warnings" :key="idx">
-          ▲ {{ w }}
         </div>
       </div>
     </section>
 
-    <!-- Real-time Dual-Axis Trend Chart -->
-    <TrendChart :items="history" />
+    <!-- Asymmetric 8:4 Split Workspace -->
+    <div class="overview-split">
+      <!-- Left: 3-Lane Synchronized Single-Axis Telemetry Chart -->
+      <div class="min-w-0">
+        <TrendChart :items="history" :min-rpm="fanConfig?.rpm_view.min_rpm ?? null" />
+      </div>
+
+      <!-- Right: Storage Bay Temperature Table + Active Policy Summary -->
+      <div class="flex min-w-0 flex-col gap-3.5">
+        <section class="qb-panel">
+          <div class="qb-panel-head">
+            <h2 class="qb-panel-title">存储盘位温度</h2>
+            <button
+              type="button"
+              :disabled="diskRefreshing"
+              class="qb-btn qb-btn-sm"
+              @click="handleRefreshDisks"
+            >
+              {{ diskRefreshing ? '采集中...' : '↻ 刷新' }}
+            </button>
+          </div>
+
+          <div v-if="disksSnapshot && disksSnapshot.items.length > 0" class="overflow-x-auto">
+            <table class="qb-tbl">
+              <thead>
+                <tr>
+                  <th>盘位 / 设备</th>
+                  <th>型号</th>
+                  <th class="text-right">温度 / 状态</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="disk in disksSnapshot.items" :key="disk.device">
+                  <td>
+                    <div class="flex items-center gap-1.5 font-semibold text-[var(--qb-text-1)]">
+                      <code class="qb-mono">{{ disk.device }}</code>
+                      <span class="qb-badge-xs qb-mono uppercase">{{ disk.kind }}</span>
+                    </div>
+                    <div class="text-[10.5px] text-[var(--qb-text-3)]">{{ disk.source }}</div>
+                  </td>
+                  <td
+                    class="max-w-[136px] truncate text-[var(--qb-text-2)]"
+                    :title="disk.model || disk.source"
+                  >
+                    {{ disk.model || '--' }}
+                  </td>
+                  <td class="w-[100px] text-right">
+                    <span v-if="disk.standby" class="qb-tag qb-tag-sleep">☾ 休眠</span>
+                    <template v-else-if="disk.temp_c !== null">
+                      <div
+                        class="qb-mono tabular-nums font-semibold"
+                        :style="{ color: diskTempColor(disk.temp_c) }"
+                      >
+                        {{ disk.temp_c.toFixed(1) }}°C
+                      </div>
+                      <div class="qb-bar-track mt-1">
+                        <div
+                          class="qb-bar-fill"
+                          :style="{
+                            width: `${diskBarPct(disk.temp_c)}%`,
+                            background: diskBarColor(disk.temp_c, disk.kind),
+                          }"
+                        ></div>
+                      </div>
+                    </template>
+                    <span v-else class="text-[var(--qb-text-3)]">--</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div v-else class="qb-panel-body text-xs text-[var(--qb-text-3)]">
+            暂未检测到可读硬盘温度节点（默认探测内核 <code>nvme</code> / <code>drivetemp</code> 及可选状态文件；可按需开启 <code>Q8528_DISK_SMARTCTL=true</code>）。
+          </div>
+
+          <div
+            v-if="disksSnapshot?.warnings?.length"
+            role="status"
+            class="border-t border-[var(--qb-border)] bg-[var(--qb-amber-soft)] px-3.5 py-2 text-[11px] text-[var(--qb-amber)]"
+          >
+            <div v-for="(w, idx) in disksSnapshot.warnings" :key="idx">▲ {{ w }}</div>
+          </div>
+        </section>
+
+        <!-- Active Policy Snapshot -->
+        <section class="qb-panel">
+          <div class="qb-panel-head">
+            <div>
+              <h2 class="qb-panel-title">当前温控策略摘要</h2>
+              <div class="qb-mono text-[11px] text-[var(--qb-text-3)]">/usr/local/qnap8528/fan.conf</div>
+            </div>
+            <span v-if="fanConfig" class="qb-tag qb-tag-accent qb-mono">
+              {{ fanConfig.mode }}
+            </span>
+          </div>
+
+          <div v-if="fanConfig" class="qb-panel-body flex flex-col gap-2.5 text-xs">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[var(--qb-text-2)]">当前主导通道</span>
+              <span class="qb-mono tabular-nums font-semibold" style="color: var(--qb-emerald)">
+                {{ dominantLabel ?? '下限保底' }} →
+                {{ evalSummary ? pwmToRpm(evalSummary.targetPWM, calPoints) : fanConfig.rpm_view.min_rpm }} RPM
+              </span>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[var(--qb-text-2)]">转速安全范围</span>
+              <span class="qb-mono tabular-nums text-[var(--qb-text-1)]">
+                {{ fanConfig.rpm_view.min_rpm }} – {{ fanConfig.rpm_view.max_rpm }} RPM
+              </span>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[var(--qb-text-2)]">平滑与滞回</span>
+              <span class="qb-mono tabular-nums text-[var(--qb-text-1)]">
+                DOWN_STEP {{ fanConfig.down_step }} · 滞回 {{ fanConfig.hysteresis }}°C · {{ fanConfig.interval }}s
+              </span>
+            </div>
+
+            <div class="flex gap-2 border-t border-[var(--qb-border)] pt-2.5">
+              <RouterLink to="/fan" class="qb-btn qb-btn-sm flex-1">
+                编辑 6 路曲线
+              </RouterLink>
+              <button
+                v-if="fanWritable"
+                type="button"
+                :disabled="quickTestBusy"
+                class="qb-btn qb-btn-sm qb-btn-purple flex-1"
+                @click="handleQuickTest1500"
+              >
+                {{ quickTestBusy ? '启动中...' : '▶ 试速 1500 RPM' }}
+              </button>
+            </div>
+          </div>
+
+          <div v-else class="qb-panel-body text-xs text-[var(--qb-text-3)]">
+            未加载 <code>fan.conf</code> 配置。
+          </div>
+        </section>
+      </div>
+    </div>
   </div>
 </template>
+
+<style scoped>
+.overview-ribbon {
+  grid-template-columns: 1.3fr 1.25fr 1fr 1.15fr 0.95fr;
+}
+
+.overview-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.85fr) minmax(300px, 1fr);
+  gap: 14px;
+}
+
+@media (max-width: 1100px) {
+  .overview-ribbon {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .overview-ribbon :deep(.qb-ribbon-cell) {
+    border-bottom: 1px solid var(--qb-border);
+  }
+
+  .overview-ribbon :deep(.qb-ribbon-cell:nth-child(2n)) {
+    border-right: none;
+  }
+
+  .overview-ribbon-last {
+    grid-column: 1 / -1;
+    border-right: none !important;
+    border-bottom: none !important;
+    flex-direction: row !important;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  .overview-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .overview-ribbon {
+    grid-template-columns: 1fr;
+  }
+
+  .overview-ribbon :deep(.qb-ribbon-cell) {
+    border-right: none;
+  }
+
+  .overview-ribbon-last {
+    flex-direction: column !important;
+    align-items: stretch;
+  }
+}
+</style>
