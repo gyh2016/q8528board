@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { fetchFanConfig, refreshDisks, setNightMode, startFanTest } from '../api/client'
+import { fetchFanConfig, refreshDisks, startFanTest } from '../api/client'
 import type { FanConfigResponse } from '../api/types'
 import AlertBanners from '../components/AlertBanners.vue'
 import TrendChart from '../components/TrendChart.vue'
@@ -10,18 +10,16 @@ import {
   onFanConfigUpdated,
   setDisksSnapshot,
   setFanTestStatus,
-  setLEDSnapshot,
   useTelemetry,
 } from '../composables/useTelemetry'
 import { CHANNEL_DEFS, DEFAULT_CALIBRATION_POINTS, evalAllChannels, pwmToRpm } from '../utils/fanCurve'
 
 const router = useRouter()
-const { latest, history, ledSnapshot, disksSnapshot } = useTelemetry()
+const { latest, history, disksSnapshot } = useTelemetry()
 const { fanWritable } = useSystemInfo()
 
 const fanConfig = ref<FanConfigResponse | null>(null)
 const diskRefreshing = ref(false)
-const nightBusy = ref(false)
 const quickTestBusy = ref(false)
 
 async function loadFanSummary() {
@@ -40,17 +38,6 @@ async function handleRefreshDisks() {
     setDisksSnapshot(snap)
   } finally {
     diskRefreshing.value = false
-  }
-}
-
-async function handleQuickNightToggle() {
-  if (!ledSnapshot.value?.writable || nightBusy.value) return
-  nightBusy.value = true
-  try {
-    const snap = await setNightMode(!ledSnapshot.value.night_mode)
-    setLEDSnapshot(snap)
-  } finally {
-    nightBusy.value = false
   }
 }
 
@@ -116,16 +103,6 @@ const memSummary = computed(() => {
   return `${u}/${t} GB`
 })
 
-const panelBrightnessLabel = computed(() => {
-  const led = ledSnapshot.value
-  if (!led || !led.available) return '--'
-  if (led.night_mode) return '0% (夜间)'
-  const panel = led.items.find((i) => i.kind === 'panel_brightness')
-  if (!panel?.synced) return '未同步'
-  const b = led.panel_brightness
-  return b !== null && b !== undefined ? `${b}%` : '--'
-})
-
 function tempColor(t: number | null | undefined): string {
   if (t === null || t === undefined) return 'var(--qb-text-3)'
   if (t >= 85) return 'var(--qb-rose)'
@@ -161,7 +138,7 @@ function fmtTemp(t: number | null | undefined): string {
   <div class="flex flex-col gap-3.5">
     <AlertBanners />
 
-    <!-- Unified 5-Column Hairline Telemetry Ribbon -->
+    <!-- Unified 4-Column Hairline Telemetry Ribbon -->
     <section class="qb-ribbon overview-ribbon">
       <!-- 1. Fan KPI -->
       <div class="qb-ribbon-cell">
@@ -200,23 +177,33 @@ function fmtTemp(t: number | null | undefined): string {
         </div>
       </div>
 
-      <!-- 2. CPU Package & Cores -->
+      <!-- 2. CPU Package, Cores & Thermal Throttle -->
       <div class="qb-ribbon-cell">
         <div class="qb-cell-k">
           <span>CPU 封装 · coretemp</span>
-          <span class="qb-mono tabular-nums text-[11px]" style="color: var(--qb-accent)">
-            最高核 {{ fmtTemp(latest?.temperatures.cpu_max) }}°C
+          <span
+            v-if="latest?.cpu.package_throttle_count !== null && latest?.cpu.package_throttle_count !== undefined"
+            class="qb-tag"
+            :class="latest.cpu.package_throttle_count > 0 ? 'qb-tag-warn' : 'qb-tag-ok'"
+            :title="`CPU 封装累计过热降频 ${latest.cpu.package_throttle_count} 次`"
+          >
+            {{ latest.cpu.package_throttle_count > 0 ? `▲ 降频 ${latest.cpu.package_throttle_count} 次` : '● 零降频' }}
           </span>
         </div>
 
-        <div>
-          <span
-            class="qb-hero-num"
-            :style="{ color: tempColor(latest?.temperatures.cpu_pkg) }"
-          >
-            {{ fmtTemp(latest?.temperatures.cpu_pkg) }}
+        <div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+          <div>
+            <span
+              class="qb-hero-num"
+              :style="{ color: tempColor(latest?.temperatures.cpu_pkg) }"
+            >
+              {{ fmtTemp(latest?.temperatures.cpu_pkg) }}
+            </span>
+            <span class="qb-hero-unit">°C</span>
+          </div>
+          <span class="qb-mono tabular-nums text-[11px]" style="color: var(--qb-accent)">
+            最高核 {{ fmtTemp(latest?.temperatures.cpu_max) }}°C
           </span>
-          <span class="qb-hero-unit">°C</span>
         </div>
 
         <div class="grid grid-cols-4 gap-1.5 qb-mono tabular-nums">
@@ -290,48 +277,6 @@ function fmtTemp(t: number | null | undefined): string {
           <span style="color: var(--qb-orange)">
             写 {{ latest?.system?.disk_write_mbs !== null && latest?.system?.disk_write_mbs !== undefined ? latest.system.disk_write_mbs.toFixed(1) : '--' }} MB/s
           </span>
-        </div>
-      </div>
-
-      <!-- 5. Thermal Protection & Front Panel Quick Actions -->
-      <div class="qb-ribbon-cell overview-ribbon-last">
-        <div class="qb-cell-k">
-          <span>热保护 &amp; 面板灯</span>
-          <span
-            class="qb-tag"
-            :class="(latest?.cpu.package_throttle_count ?? 0) > 0 ? 'qb-tag-warn' : 'qb-tag-ok'"
-          >
-            {{ (latest?.cpu.package_throttle_count ?? 0) > 0 ? '已降频' : '零降频' }}
-          </span>
-        </div>
-
-        <div class="space-y-0.5 text-xs text-[var(--qb-text-2)]">
-          <div>
-            降频计数
-            <strong class="qb-mono tabular-nums text-[var(--qb-text-1)]">
-              {{ latest?.cpu.package_throttle_count ?? '--' }}
-            </strong>
-            次
-          </div>
-          <div>
-            面板亮度
-            <strong class="qb-mono tabular-nums text-[var(--qb-text-1)]">
-              {{ panelBrightnessLabel }}
-            </strong>
-          </div>
-        </div>
-
-        <div class="flex flex-wrap gap-1.5">
-          <RouterLink to="/fan" class="qb-btn qb-btn-xs">调曲线 →</RouterLink>
-          <button
-            v-if="ledSnapshot?.writable"
-            type="button"
-            :disabled="nightBusy"
-            class="qb-btn qb-btn-xs"
-            @click="handleQuickNightToggle"
-          >
-            {{ ledSnapshot.night_mode ? '☀ 恢复灯' : '☾ 熄灯' }}
-          </button>
         </div>
       </div>
     </section>
@@ -481,7 +426,7 @@ function fmtTemp(t: number | null | undefined): string {
 
 <style scoped>
 .overview-ribbon {
-  grid-template-columns: 1.3fr 1.25fr 1fr 1.15fr 0.95fr;
+  grid-template-columns: 1.12fr 1.18fr 1fr 1.05fr;
 }
 
 .overview-split {
@@ -495,21 +440,12 @@ function fmtTemp(t: number | null | undefined): string {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .overview-ribbon :deep(.qb-ribbon-cell) {
+  .overview-ribbon :deep(.qb-ribbon-cell:nth-child(-n + 2)) {
     border-bottom: 1px solid var(--qb-border);
   }
 
   .overview-ribbon :deep(.qb-ribbon-cell:nth-child(2n)) {
     border-right: none;
-  }
-
-  .overview-ribbon-last {
-    grid-column: 1 / -1;
-    border-right: none !important;
-    border-bottom: none !important;
-    flex-direction: row !important;
-    align-items: center;
-    flex-wrap: wrap;
   }
 
   .overview-split {
@@ -524,11 +460,11 @@ function fmtTemp(t: number | null | undefined): string {
 
   .overview-ribbon :deep(.qb-ribbon-cell) {
     border-right: none;
+    border-bottom: 1px solid var(--qb-border);
   }
 
-  .overview-ribbon-last {
-    flex-direction: column !important;
-    align-items: stretch;
+  .overview-ribbon :deep(.qb-ribbon-cell:last-child) {
+    border-bottom: none;
   }
 }
 </style>
