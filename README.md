@@ -1,108 +1,268 @@
 # Q8528Board
 
-面向 **QNAP IT8528 EC 机型（黑群晖 DSM 7.x / Linux + `0xGiddi/qnap8528` 驱动，已在 TS-466C 实机验证）** 的轻量级 EC 硬件监控与温控面板。  
-采用 **Go（标准库）单二进制内嵌 Vue 3 + TypeScript 静态资源**，容器镜像仅 ~15 MB，常驻内存 ~10–15 MB，监控曲线纯内存环形缓冲、零持续磁盘写入。
+面向 **QNAP x86_64 NAS（IT8528 EC，运行任意 Linux 系统 + [`0xGiddi/qnap8528`](https://github.com/0xGiddi/qnap8528) 驱动）** 的轻量级硬件监控与控制面板。
 
-## 核心架构约束
+> **实测验证**：已在 **QNAP TS-466C + SA6400 + DSM 7.4** 环境完整实测通过；底层全部基于标准 Linux `sysfs` / `/proc`，同样适用于 Debian、Ubuntu、Proxmox VE、TrueNAS SCALE、Unraid、OpenMediaVault、DSM 等任意 x86_64 Linux 系统。
 
-- **风扇控制严格解耦**：面板**绝不**直接写 `hwmon/pwm*` 或 `pwm*_enable`，仅通过**原地覆写 `fan.conf`**（不执行 `rename`，严格保留单文件 bind-mount 的 inode 与宿主机 `stat -c %Y` 监听）触发宿主机 `fan_ctrl.sh` 热加载。配置备份同步由宿主机脚本可选负责，容器仅只读解析日志中的备份回执。
-- **LED 写权限精细隔离**：`/sys` 整体只读挂载（`/host/sys:ro`），仅将 `/sys/devices/platform/qnap8528/leds` 独立并行挂载至 `/host/leds:rw`，与 `hwmon/pwm*` 完全隔离；所有多步写入串行加锁并严格遵循 `trigger=none → brightness=0 → 目标状态` 以清除 `qnap8528` 驱动内部的 `is_hw_blink` 标记。
-- **动态硬件探测与 EC 锁保护**：按 `/host/sys/class/hwmon/hwmon*/name` 动态匹配 Intel `coretemp` / AMD `k10temp`（含动态核心数）、`qnap8528`（动态多风扇与 EC 温度通道，自动忽略 `<= 2.5°C` 空占位传感器）及 `nvme` / `drivetemp`；EC/VPD 信息启动缓存一次，禁止高频轮询抢占 EC 锁。
+使用单个 Docker 容器部署，提供实时温度/转速趋势、可视化 6 路风扇曲线编辑、听噪试速、前面板灯光控制、休眠安全硬盘测温与 VPD 硬件信息查看。
 
-## 核心功能
+- **极致轻量**：Go 单二进制内嵌 Vue 3 前端，容器镜像约 16–20 MB，常驻内存约 10–15 MB，折线图纯内存缓冲、**零持续磁盘写入**。
+- **温控安全解耦**：面板**绝不**直接操作 `hwmon/pwm*`，仅通过原地覆写 `fan.conf`（保留 inode）交由宿主机温控脚本热加载——容器重启、升级甚至停止期间，风扇调速零中断。
+- **最小权限隔离**：非特权运行、只读根文件系统（`read_only: true`）、`/sys` 整体只读，仅单独放行 LED 目录写权限与只读块设备测温。
+- **跨发行版 & 多机型自适应**：自动从 VPD 读取本机型号与槽位，支持 Intel（`coretemp`）与 AMD（`k10temp`）、动态多核 CPU、单/多风扇及动态 EC 温度通道。
 
-1. **监控概览（`/`）**：顶部 4 列细线遥测带（单/多风扇 RPM·PWM 与控制权、Intel/AMD CPU 封装与动态多核温度及过热降频计数、主板/机箱及扩展 EC 温度、主机负载与整盘吞吐）、**SATA/NVMe 硬盘温度与休眠状态表**（支持 `/host/dev` 热插拔自动探测）、当前温控策略摘要、顶栏快捷夜间熄灯与 `⌘K` 全局命令面板，以及 5/15 分钟三泳道单轴同步趋势图。
-2. **风扇与温控（`/fan`）**：
-   - `auto` / `fixed` / `ec` 三模式切换，原生支持 **PWM / 百分比** 通用调速；识别到 TS-466C（`SAQ94`）或通过 `Q8528_FAN_CALIBRATION` 提供本机校准表时自动解锁 **RPM 转速视图**与折叠式实测换算曲线；
-   - **临时试速 / 听噪测试**：支持点击任意曲线节点行的「试速」或自定义/快捷档位临时切至目标转速/PWM 试听噪声（通过原地修改主 `fan.conf` 实现，绝不直写 `pwm1`，到达目标速度后开始倒计时并在到期或停止时自动无损恢复原配置）；
-   - 6 路测温通道 `MAX()` 投票轨 + 原生 SVG 可拖拽分段线性曲线编辑器 + 节点精确编辑表与实时温度落点（含 `HDD` / `NVMe` 实测盘温落点）和综合目标预测；
-   - 保存后自动追踪宿主机日志与实时硬件遥测，形成三步热加载回执与动态备份状态反馈闭环。
-3. **灯光控制（`/leds`）**：
-   - 前面板总亮度（0–100 防抖调光、快捷档位）+ **按本机 VPD 型号与节点动态生成的模拟前面板灯条** + 一键夜间熄灯 / 恢复上次亮度；
-   - 指示灯节点矩阵：自动适配 `status`、`usb`、`hdd1~N`、`m2ssd1~M` 以及其他机型可能暴露的 `ident` / `10GbE` / `jbod`，支持滑块调频与开机未同步状态一键初始化。
-4. **硬件信息（`/hardware`）**：EC/CPLD 固件版本、动态枚举的主板/背板/机箱 VPD（启动缓存 + 手动刷新）、以及驱动节点与挂载状态诊断。
-5. **温控日志（`/logs`）**：只读查看宿主机温控日志尾部记录，支持行数切换、SSE 自动跟随开关、关键词筛选与一键复制。
+---
 
-## 新用户 4 步上手
+## 功能一览
 
-1. **编译并加载 `qnap8528.ko`**：按自己黑群晖平台内核编译 `0xGiddi/qnap8528` 并加载（详见 [host/README.md](./host/README.md) 预留目录）。
-2. **部署宿主机 `fan_ctrl.sh` + `fan.conf`**（仅监控+控灯可跳过）：放入默认 `/usr/local/qnap8528/`（或任意自定义路径），在群晖任务计划添加开机启动任务。
-3. **启动 Docker 面板**：复制本仓库 [docker-compose.yml](./docker-compose.yml)（若 `fan.conf` 放在自定义路径，同目录建 `.env` 设置 `Q8528_HOST_FAN_CONF=/你的路径/fan.conf`），执行 `sudo docker compose up -d`。
-4. **访问面板**：浏览器打开 `http://<群晖IP>:8528`，即可查看实时硬件遥测、编辑温控曲线与控制前面板灯光。
+| 页面 | 核心能力 |
+| :--- | :--- |
+| **监控概览（`/`）** | 风扇 RPM/PWM 与控制权状态、CPU 封装/多核温度与过热降频计数、主板/机箱 EC 温度、主机 CPU/内存占用与物理整盘吞吐、SATA/NVMe 盘温与休眠状态表，以及 5/15 分钟三泳道同步趋势图。 |
+| **风扇与温控（`/fan`）** | `auto` / `fixed` / `ec` 三模式切换、6 路测温通道 `MAX()` 投票与可拖拽 SVG 曲线编辑器、自动恢复的「听噪试速」、保存后三步热加载回执；通用机型默认使用 PWM/% 视图，TS-466C 与配置校准表的机型支持 RPM 视图。 |
+| **灯光控制（`/leds`）** | 前面板全局调光（0–100%）与一键夜间熄灯/恢复、按本机节点生成的模拟前面板灯条、系统状态灯 / USB / HDD / M.2 SSD / 扩展指示灯独立模式切换与闪烁频率滑块调节。 |
+| **硬件信息（`/hardware`）** | EC / CPLD 固件版本、主板/背板/机箱 VPD 参数（启动缓存、避免高频抢占 EC 锁）、驱动节点与容器挂载自检。 |
+| **温控日志（`/logs`）** | 只读查看宿主机温控脚本日志尾部，支持 SSE 自动跟随、级别/关键词筛选与一键复制。 |
 
-## 本地开发与 Mock 调试（无需 NAS 硬件）
+> 面板默认支持亮色 / 暗色 / 跟随系统主题，任意页面按 `⌘K`（或 `Ctrl+K`）可打开全局快捷命令面板。
+
+---
+
+## 适用条件
+
+1. **硬件**：搭载 IT8528 EC 且被 [`0xGiddi/qnap8528`](https://github.com/0xGiddi/qnap8528) 支持的 x86_64 QNAP NAS（如 TS-464 / TS-466C / TS-664 / TS-473A / TS-673A / TS-873A / TS-453B 等）。
+2. **操作系统**：任意可加载 `qnap8528.ko` 内核模块的 x86_64 Linux 发行版（Debian、Ubuntu、Proxmox VE、TrueNAS SCALE、Unraid、OpenMediaVault、DSM 等均可；已在 **TS-466C + SA6400 + DSM 7.4** 实测通过）。
+3. **运行环境**：已安装 Docker 与 Docker Compose。
+
+> **只看监控 + 控制灯光？** 你只需完成「第 1 步（驱动）」+「第 4 步（启动容器）」即可直接运行，不需要部署宿主机温控脚本（风扇页面会自动只读降级，不影响其他全部功能）。
+
+---
+
+## 快速开始（5 步部署）
+
+### 第 1 步：编译并准备 `qnap8528.ko` 驱动
+
+面板依赖 [`0xGiddi/qnap8528`](https://github.com/0xGiddi/qnap8528) 内核模块暴露 EC 温度、风扇、LED 与 VPD 节点：
+
+- **通用 Linux（Debian / Ubuntu / Proxmox VE / OMV 等）**：安装当前内核头文件后直接通过 `make` 或 DKMS 编译安装：
+  ```bash
+  sudo apt-get update && sudo apt-get install -y build-essential git dkms linux-headers-"$(uname -r)"
+  git clone https://github.com/0xGiddi/qnap8528.git
+  make -C qnap8528/src   # 产物为 qnap8528/src/qnap8528.ko（或按上游 README 用 DKMS 安装）
+  ```
+- **DSM 交叉编译**：详见分步编译指南 **[host/build-driver-dsm.md](./host/build-driver-dsm.md)**（已在 **TS-466C + SA6400 + DSM 7.4** 实测通过）。
+
+### 第 2 步：部署宿主机温控脚本与 `fan.conf`（如需风扇调速）
+
+仓库已提供通用化的 [host/fan_ctrl.sh](./host/fan_ctrl.sh) 与 [host/fan.conf](./host/fan.conf)，推荐统一放入 `/usr/local/qnap8528/`（也可放任意目录，`fan_ctrl.sh` 会自动读取同目录下的 `fan.conf`）：
 
 ```bash
-# 一键编译前端 + Go 二进制并以 TS-466C 仿真模式启动（含模拟 fan_ctrl.sh 热加载与日志）
-make run-mock
-# 浏览器打开 http://127.0.0.1:8528
+sudo mkdir -p /usr/local/qnap8528
+sudo cp host/fan_ctrl.sh host/fan.conf /usr/local/qnap8528/
+sudo chmod +x /usr/local/qnap8528/fan_ctrl.sh
+sudo chmod 644 /usr/local/qnap8528/fan.conf
 ```
 
-前后端分离热重载开发：
+> - 确保 `fan.conf` **文件已存在**后再启动 Docker 容器（Docker 单文件挂载若宿主机文件不存在，会自动误建同名目录导致失败）。
+> - `fan_ctrl.sh` 支持可选环境变量：`QNAP8528_CONF`（默认同目录 `fan.conf`）、`QNAP8528_LOG`（默认 `/tmp/qnap8528_fan.log`）、`QNAP8528_PID`（默认 `/var/run/qnap8528_fan.pid`）、`QNAP8528_BACKUP_DIR`（默认关闭，填入后热加载自动去重回写备份）。
+
+### 第 3 步：先手动加载驱动并试跑脚本验证，再配置开机自启
+
+**配置开机自启前，务必先手动跑通一次**，确认驱动与温控脚本在你的机器上工作正常：
 
 ```bash
-# 终端 1：启动 Go 仿真后端 (:8528)
-make dev-go
+# 1. 手动加载驱动（DKMS 安装用 sudo modprobe qnap8528；单文件 .ko 可按需加 skip_hw_check=1）
+sudo insmod /usr/local/qnap8528/qnap8528.ko skip_hw_check=1
 
-# 终端 2：启动 Vite 前端开发服务器 (:5173，自动代理 /api 到 :8528)
-make dev-web
+# 2. 检查 sysfs 节点与传感器（应看到 ec / hwmon / leds / vpd，以及 qnap8528 与 coretemp/k10temp）
+ls -l /sys/devices/platform/qnap8528/
+grep . /sys/class/hwmon/hwmon*/name
+
+# 3. 手动运行温控脚本并观察日志（应出现 Started fan control，无 ERROR）
+sudo /usr/local/qnap8528/fan_ctrl.sh &
+sleep 3 && cat /tmp/qnap8528_fan.log
+
+# 4. 确认风扇控制权已接管（pwm1_enable=1，fan1_input 显示正常 RPM）
+HWMON=$(grep -l '^qnap8528$' /sys/class/hwmon/hwmon*/name | head -n1 | xargs dirname)
+echo "pwm1_enable=$(cat "$HWMON/pwm1_enable") pwm1=$(cat "$HWMON/pwm1") rpm=$(cat "$HWMON/fan1_input")"
 ```
 
-运行测试与 `linux/amd64` 交叉编译：
+验证热加载（可选）：执行 `sudo touch /usr/local/qnap8528/fan.conf`，等待 5 秒后查看 `tail -n 5 /tmp/qnap8528_fan.log` 应出现新的 `Loaded fan.conf` 记录。如需停止脚本，执行 `sudo kill "$(cat /var/run/qnap8528_fan.pid)"` 会自动归还 EC 原厂控制（`pwm1_enable=2`）。
+
+确认上述手动验证全部正常后，按你的系统配置开机自启：
+
+<details>
+<summary><strong>方案 A：通用 Linux（Debian / Ubuntu / Proxmox VE / OMV 等 <code>systemd</code>）</strong></summary>
+
+1. 配置开机加载内核模块：
+   ```bash
+   echo "qnap8528" | sudo tee /etc/modules-load.d/qnap8528.conf
+   # 若你的机型需要 skip_hw_check=1：
+   # echo "options qnap8528 skip_hw_check=1" | sudo tee /etc/modprobe.d/qnap8528.conf
+   ```
+2. 创建 `/etc/systemd/system/qnap8528-fan.service`：
+   ```ini
+   [Unit]
+   Description=QNAP IT8528 EC Fan Control Daemon
+   After=local-fs.target systemd-modules-load.service
+
+   [Service]
+   Type=simple
+   ExecStart=/usr/local/qnap8528/fan_ctrl.sh
+   Restart=on-failure
+   RestartSec=5
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+3. 启用服务：
+   ```bash
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now qnap8528-fan.service
+   ```
+
+</details>
+
+<details>
+<summary><strong>方案 B：DSM（任务计划 + 可选系统升级自愈恢复）</strong></summary>
+
+在 DSM **控制面板 → 任务计划 → 新增 → 触发的任务 → 用户定义的脚本**，账号选 `root`、事件选 `开机`（若开启升级自愈备份，请先将 `qnap8528.ko`、`fan_ctrl.sh`、`fan.conf` 复制一份到 `BACKUP_DIR`）：
 
 ```bash
-make test
-make build-linux
+#!/bin/bash
+WORK_DIR="/usr/local/qnap8528"
+# 可选：用于 DSM 大版本升级清空 /usr/local/ 后的自动自愈恢复；不需要可留空
+BACKUP_DIR="/volume1/Backup/qnap8528"
+
+if [ -n "$BACKUP_DIR" ] && [ -d "$BACKUP_DIR" ] && [ ! -f "$WORK_DIR/qnap8528.ko" ]; then
+    mkdir -p "$WORK_DIR"
+    cp -f "$BACKUP_DIR/qnap8528.ko" "$BACKUP_DIR/fan_ctrl.sh" "$BACKUP_DIR/fan.conf" "$WORK_DIR/"
+    chmod +x "$WORK_DIR/fan_ctrl.sh"
+fi
+
+if ! lsmod | grep -q '^qnap8528 '; then
+    insmod "$WORK_DIR/qnap8528.ko" skip_hw_check=1
+fi
+
+# 可选：开机自动初始化前面板亮度与状态绿灯
+# echo 80 > /sys/devices/platform/qnap8528/leds/qnap8528::panel_brightness/brightness
+# echo 1  > /sys/devices/platform/qnap8528/leds/qnap8528::status/brightness
+
+QNAP8528_BACKUP_DIR="$BACKUP_DIR" nohup "$WORK_DIR/fan_ctrl.sh" >/dev/null 2>&1 &
 ```
 
-## 群晖 DSM Docker 部署与自动更新（GitHub Actions + GHCR）
+</details>
 
-### 1. 自动构建镜像
-推送代码到 GitHub `main` 分支或打 `v*` 标签后，[docker-publish.yml](./.github/workflows/docker-publish.yml) 会自动执行：
-1. Go 竞态单元测试 + 前端类型检查与生产构建；
-2. 构建 `linux/amd64` 多阶段精简镜像并推送至 `ghcr.io/<你的GitHub用户名>/q8528board:latest`。
+### 第 4 步：使用 Docker Compose 启动面板
 
-> 若仓库为私有，需在群晖 SSH 中执行一次 `echo <PAT> | sudo docker login ghcr.io -u <你的用户名> --password-stdin`；若公开镜像，则直接免密拉取。
-
-### 2. 群晖首次部署
-在群晖创建项目目录（如 `/volume1/docker/q8528board/`），放入本仓库的 [docker-compose.yml](./docker-compose.yml)（默认镜像已指向 `ghcr.io/gyh2016/q8528board:latest`，如需自定义可通过 `.env` 覆盖 `Q8528_IMAGE`）。
-
-> 注意：确认宿主机主配置文件 `/usr/local/qnap8528/fan.conf` 已存在（Docker 单文件挂载若宿主机文件不存在会自动建成目录导致失败）；配置备份同步由宿主机 `fan_ctrl.sh` 热加载后自动完成，容器不再挂载 `/volume1/Backup/qnap8528/fan.conf`；日志采用 `/tmp:/host/tmp:ro` 目录只读挂载，可安全避开 NAS 重启后的竞态。
-
-在群晖 Container Manager 中以「项目（Project）」方式导入该目录，或 SSH 执行：
+在 NAS 上创建部署目录（例如 `/opt/q8528board` 或 `/volume1/docker/q8528board`），将本仓库的 [docker-compose.yml](./docker-compose.yml) 保存到该目录并启动：
 
 ```bash
-cd /volume1/docker/q8528board
+mkdir -p /opt/q8528board
+cd /opt/q8528board
+# 将本仓库的 docker-compose.yml 放入当前目录后启动：
 sudo docker compose up -d
 ```
 
-访问 `http://<群晖IP>:8528` 即可打开面板。
+- **自定义 `fan.conf` 路径**：如果你把 `fan.conf` 放在了非默认目录，无需修改 `docker-compose.yml`，在同目录新建 `.env` 文件即可：
+  ```dotenv
+  Q8528_HOST_FAN_CONF=/path/to/qnap8528/fan.conf
+  ```
+- **仅监控 + 控灯（暂不用风扇脚本）**：注释掉 `docker-compose.yml` 里 `fan.conf` 那一行挂载即可直接启动。
+- **后续升级到最新版**：
+  ```bash
+  sudo docker compose pull && sudo docker compose up -d
+  ```
 
-### 3. 后续更新重新部署
-电脑端 `git push` 后等待 GitHub Actions 构建完成，群晖端只需：
+### 第 5 步：打开浏览器检查
 
-```bash
-cd /volume1/docker/q8528board
-sudo docker compose pull && sudo docker compose up -d
-```
+浏览器访问 `http://<你的NAS_IP>:8528`：
 
-（或在 Container Manager 对应项目中点击「更新 / 重新构建」）。重建容器期间宿主机 `fan_ctrl.sh` 持续运行，风扇调速零中断。
+1. 进入 **硬件信息** 页，查看底部「驱动节点与容器挂载探测」是否全部就绪；
+2. 首次开机进入 **灯光控制** 页时，如看到「开机状态同步说明」，点击一次「初始化推荐灯光」即可让驱动同步状态；
+3. 进入 **监控概览** 页，确认温度、风扇转速与硬盘温度正常刷新。
 
-## 环境变量说明
+---
+
+## 进阶配置
+
+### 1. 硬盘测温方式说明
+
+面板内置三层盘温采集：
+1. **内核原生 `hwmon`（零特权自动生效）**：在现代 Linux 发行版上加载 `drivetemp` / `nvme` 驱动后，容器通过只读 `/host/sys:ro` 即可直接读取盘温；
+2. **容器内休眠安全 `smartctl` 动态探测**（默认 [docker-compose.yml](./docker-compose.yml) 已开启 `/dev:/host/dev:ro` + 只读 `device_cgroup_rules`）：
+   - 自动识别标准 Linux `/dev/sd*`、DSM `/dev/sata*`（自动附带 `-d sat -n standby`，**绝不唤醒休眠盘**）与 `/dev/nvme*`（`-d nvme`），并自动过滤可移动 U 盘 / 引导盘；
+   - 后续拔盘、换槽或加装 M.2 NVMe SSD，**无需修改 `docker-compose.yml`**，容器会自动发现新盘。
+3. **可选宿主机状态文件**：如果宿主机界面（如 DSM Container Manager 网页端）不支持 `device_cgroup_rules`，可改用 SSH 执行 `sudo docker compose up -d`，或将 `Q8528_DISK_SMARTCTL` 设为 `false` 并由宿主机脚本写入 `/tmp/qnap8528_disks.json`（支持 JSON 或 `sata1=36` / `sata3=standby` 行格式）。
+
+### 2. 风扇 RPM 转速校准（可选）
+
+不同 QNAP 机型或改装风扇的 PWM 与实际转速对应关系各不相同：
+- **QNAP TS-466C（主板 `SAQ94`）**：自动识别 VPD 并启用内置 9 点实测校准表（支持按 RPM 直接编辑曲线）；
+- **其他机型**：默认使用通用的 **PWM / 百分比** 视图；如果你测出了本机风扇的对应关系，可通过环境变量 `Q8528_FAN_CALIBRATION` 开启 RPM 视图：
+  ```yaml
+  environment:
+    # 方式 A：直接写单调递增的 PWM:RPM 节点（至少 2 个点）
+    Q8528_FAN_CALIBRATION: "60:700,120:1300,180:1850,255:2400"
+    # 方式 B：或指向挂载进容器的 JSON 文件（格式：[{"pwm":60,"rpm":700},...]）
+    # Q8528_FAN_CALIBRATION: "/host/config/fan_calibration.json"
+  ```
+
+### 3. 环境变量速查表
 
 | 变量 | 默认值 | 说明 |
 | :--- | :--- | :--- |
-| `Q8528_ADDR` | `:8528` | HTTP 监听地址 |
-| `Q8528_SYS_ROOT` | `/host/sys` | 宿主机只读 `/sys` 挂载根目录（供 `hwmon`、EC/VPD、`nvme`/`drivetemp` 使用） |
-| `Q8528_PROC_ROOT` | `/proc` | 宿主机 `/proc` 根目录（读取 CPU 占用、内存占用与物理整盘读写速率） |
-| `Q8528_DEV_ROOT` | 自动（`/host/dev` 优先，否则 `/dev`） | 宿主机 `/dev` 只读挂载路径，配合 `device_cgroup_rules` 实现热插拔硬盘自动探测 |
-| `Q8528_LEDS_ROOT` | `/host/leds` | 独立并行挂载的可写 `qnap8528` LED 目录（未挂载则自动降级只读） |
-| `Q8528_FAN_CONF` | `/host/config/fan.conf` | 容器内主 `fan.conf` 路径（宿主机映射路径可在 `.env` 用 `Q8528_HOST_FAN_CONF` 覆盖） |
-| `Q8528_FAN_LOG` | `/host/tmp/qnap8528_fan.log` | 宿主机 `fan_ctrl.sh` 日志路径（只读） |
-| `Q8528_FAN_CALIBRATION` | 自动（TS-466C 自动启用预设，其他机型默认 PWM） | 可填 `auto`、`ts-466c`、`none`、内联点表（如 `76:900,130:1464,255:2500`）或 JSON 文件路径 |
-| `Q8528_POLL_INTERVAL` | `2s` | 传感器采样与 SSE 推送间隔 |
-| `Q8528_HISTORY_WINDOW` | `15m` | 内存折线图环形缓冲窗口 |
-| `Q8528_DISK_POLL_INTERVAL` | `60s` | 硬盘测温低频轮询周期（强制 `>= 60s`） |
-| `Q8528_DISK_STATE_FILE` | `/host/tmp/qnap8528_disks.json` | 可选只读宿主机盘温状态文件（支持 JSON 或 `sata1=36` 行格式） |
-| `Q8528_DISK_SMARTCTL` | `false` | 设为 `true` 启用休眠安全的 `smartctl -n standby` 采集（需在 Compose 放行磁盘设备与 `SYS_RAWIO`） |
-| `Q8528_MOCK` | `false` | 设为 `true` 启用本地仿真模式 |
+| `TZ` | `Asia/Shanghai` | 容器时区（影响趋势图与日志时间显示） |
+| `Q8528_ADDR` | `:8528` | Web 服务监听地址与端口 |
+| `Q8528_SYS_ROOT` | `/host/sys` | 宿主机只读 `/sys` 挂载点（供 `hwmon`、EC/VPD、`nvme`/`drivetemp` 读取） |
+| `Q8528_PROC_ROOT` | `/proc` | `/proc` 根目录（采集 CPU 占用、内存占用与物理整盘读写吞吐） |
+| `Q8528_DEV_ROOT` | 自动（`/host/dev` 优先，否则 `/dev`） | `smartctl` 动态扫盘根目录 |
+| `Q8528_LEDS_ROOT` | `/host/leds` | 独立可写 LED 目录挂载点（未挂载时自动降级只读） |
+| `Q8528_FAN_CONF` | `/host/config/fan.conf` | 容器内 `fan.conf` 路径（Compose 宿主机侧可用 `.env` 的 `Q8528_HOST_FAN_CONF` 覆盖） |
+| `Q8528_FAN_LOG` | `/host/tmp/qnap8528_fan.log` | 宿主机温控脚本日志路径（只读） |
+| `Q8528_FAN_CALIBRATION` | `auto` | 风扇校准配置：`auto`、`ts-466c`、`none`、内联 `PWM:RPM` 列表或 JSON 路径 |
+| `Q8528_POLL_INTERVAL` | `2s` | 传感器轮询与 SSE 推送间隔（最低 `500ms`） |
+| `Q8528_HISTORY_WINDOW` | `15m` | 内存趋势图保留窗口（最低 `1m`） |
+| `Q8528_DISK_POLL_INTERVAL` | `60s` | 硬盘盘温轮询周期（强制 `>= 60s`） |
+| `Q8528_DISK_STATE_FILE` | `/host/tmp/qnap8528_disks.json` | 可选只读宿主机盘温状态文件 |
+| `Q8528_DISK_SMARTCTL` | `false`（Compose 默认 `true`） | 是否在容器内调用休眠安全的 `smartctl` 读取盘温 |
+| `Q8528_MOCK` | `false` | 设为 `true` 启动无硬件仿真体验模式 |
+
+---
+
+## 常见问题（FAQ）
+
+- **为什么刚开机进入「灯光控制」页面，部分灯显示「未同步」且读数为 0？**  
+  `qnap8528` 内核模块加载时不会从 EC 回读开机前的物理灯光状态，Linux sysfs 在首次写入前恒返回 `0`（不代表灯实际熄灭）。点击任意模式或「初始化推荐灯光」写入一次后即同步，同一开机周期内重启容器会自动保留状态。
+- **为什么 HDD 盘位灯在「硬件默认」状态下写着「仅为示意动画」？**  
+  在背板硬件直控读写绿灯的机型上（如 SBR00 背板），硬盘读写闪烁由背板硬件直接驱动，EC 驱动无法回读实时闪灯脉冲，因此页面绿灯仅表示处于硬件默认模式，不反映实时磁盘读写闪动。
+- **为什么挂载 `/sys` 时必须整挂 `/sys:/host/sys:ro`，不能单独挂 `/sys/class/hwmon`？**  
+  `/sys/class/hwmon/*` 下均为指向 `../../devices/...` 的相对软链接，单独挂载会导致容器内软链接断链而无法读取传感器。
+- **为什么直接改 `fan.conf` 时不能用临时文件替换（`rename`）？**  
+  Docker 单文件 bind-mount 绑定的是宿主机的 inode，`rename` 会更换 inode 导致宿主机 `stat -c %Y` 监听不到变化。本面板后端已采用原地覆写 + `fsync`，如果你用外部工具手动编辑，也请避免原子替换。
+
+---
+
+## 本地试玩与开发者构建（无需 NAS 硬件）
+
+想先在电脑上体验界面或参与开发，可以直接以内置仿真模式运行（包含模拟的硬件传感器、硬盘温度、灯光节点与 `fan_ctrl` 热加载日志）：
+
+```bash
+# 一键编译前端 + 后端并以 Mock 模式启动，访问 http://127.0.0.1:8528
+make run-mock
+```
+
+前后端分离热重载、测试与交叉编译：
+
+```bash
+make dev-go       # 终端 1：启动 Go 仿真后端 (:8528)
+make dev-web      # 终端 2：启动 Vite 前端热重载 (:5173)
+make test         # 运行 Go 竞态单元测试 + 前端类型检查
+make build-linux  # 交叉编译 linux/amd64 静态二进制
+```
+
+---
+
+## 开源协议与致谢
+
+- 本项目基于 [MIT License](./LICENSE) 开源。
+- 硬件 EC 接口支持基于开源内核驱动 [`0xGiddi/qnap8528`](https://github.com/0xGiddi/qnap8528)。

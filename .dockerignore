@@ -8,4 +8,6 @@ web/dist/*
 .DS_Store
 *.log
 README.md
+DESIGN.md
+prototypes
 docker-compose.yml

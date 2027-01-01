@@ -9,6 +9,9 @@ web/node_modules/
 web/dist/*
 !web/dist/.keep
 
+# Local design prototypes (keep locally, do not commit)
+prototypes/
+
 # Local env, IDE & OS files
 .env
 .env.*
