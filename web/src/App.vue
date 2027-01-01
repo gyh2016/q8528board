@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { setNightMode } from './api/client'
+import BrandLogo from './components/BrandLogo.vue'
 import CommandPalette from './components/CommandPalette.vue'
 import { useSystemInfo } from './composables/useSystemInfo'
 import { setLEDSnapshot, useTelemetry } from './composables/useTelemetry'
@@ -134,12 +135,11 @@ function sidebarMeta(id: string): string {
       <div class="p-3">
         <!-- Brand Header -->
         <div class="flex items-center justify-between border-b border-[var(--qb-border)] px-2 pb-3 pt-1">
-          <div class="flex items-center gap-2.5">
-            <div
-              class="qb-mono grid h-[22px] w-[22px] shrink-0 place-items-center rounded-[5px] bg-[var(--qb-text-1)] text-[11px] font-bold tracking-tighter text-[var(--qb-bg-canvas)]"
-            >
-              Q8
-            </div>
+          <RouterLink
+            to="/"
+            class="flex items-center gap-2.5 rounded-[var(--qb-radius-xs)] transition-opacity hover:opacity-85"
+          >
+            <BrandLogo :size="26" />
             <div class="min-w-0">
               <div class="text-[13.5px] font-semibold tracking-tight text-[var(--qb-text-1)]">
                 Q8528Board
@@ -148,7 +148,7 @@ function sidebarMeta(id: string): string {
                 TS-466C · IT8528
               </div>
             </div>
-          </div>
+          </RouterLink>
           <span
             v-if="isMock"
             class="qb-badge-xs qb-mono border-[var(--qb-amber-border)] bg-[var(--qb-amber-soft)] text-[var(--qb-amber)]"
@@ -301,7 +301,13 @@ function sidebarMeta(id: string): string {
         class="sticky top-0 z-15 flex min-h-12 flex-wrap items-center justify-between gap-2 border-b border-[var(--qb-border)] bg-[var(--qb-bg-surface)] px-4 py-2 md:px-5"
       >
         <div class="flex items-center gap-2 min-w-0">
-          <span class="text-sm font-bold tracking-tight text-[var(--qb-text-1)] md:hidden">Q8528Board</span>
+          <RouterLink
+            to="/"
+            class="flex items-center gap-2 text-sm font-bold tracking-tight text-[var(--qb-text-1)] md:hidden"
+          >
+            <BrandLogo :size="22" />
+            <span>Q8528Board</span>
+          </RouterLink>
           <span class="hidden text-[13.5px] font-semibold tracking-tight text-[var(--qb-text-1)] md:inline">
             {{ currentTitle }}
           </span>

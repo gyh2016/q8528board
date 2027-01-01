@@ -139,6 +139,7 @@ Precision SaaS 原则：**以 1px 边框与表面明度差建立层级，不给�
 
 ## 8. Icons
 
+- **品牌标志（[BrandLogo.vue](./web/src/components/BrandLogo.vue) & [favicon.svg](./web/public/favicon.svg)）**：采用 TS-466C 4 盘位前面板几何抽象（左侧绿色状态灯 + 天蓝 USB 灯条 + 右侧 4 条带卡扣槽硬盘架）的双态反色自适应 SVG——亮色模式为黑曜石底（`#09090B`）+ 银白盘位，暗色模式自动反转为亮银白底（`#F4F4F5`）+ 黑曜石盘位；页面内绑定 `--qb-logo-*` Token，浏览器 Favicon 通过内嵌 `@media (prefers-color-scheme: dark)` 自动适配标签栏主题。
 - 仅在导航与关键功能入口使用极简 `16×16` 线性 SVG 图标（`stroke-width: 1.5`、`stroke-linecap: round`、`stroke-linejoin: round`、`fill: none`、`currentColor`）。
 - 禁止为每个指标标题或纯装饰目的堆砌彩色圆底图标。
 - 状态点统一使用 `6px` 圆形 `.qb-dot`（正常绿、试速紫、警告琥珀、故障红、离线灰）；物理 LED 模拟灯珠使用 `10px` 圆形 [LedLamp.vue](./web/src/components/LedLamp.vue)。
