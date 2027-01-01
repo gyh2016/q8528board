@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"q8528board/internal/hardware"
 	"q8528board/internal/platform"
 )
 
@@ -15,6 +16,7 @@ import (
 type Server struct {
 	version       string
 	provider      platform.HardwareProvider
+	hardware      *hardware.Service
 	pollInterval  time.Duration
 	historyWindow time.Duration
 	fanLogPath    string
@@ -26,6 +28,7 @@ type Server struct {
 type ServerOptions struct {
 	Version       string
 	Provider      platform.HardwareProvider
+	Hardware      *hardware.Service
 	PollInterval  time.Duration
 	HistoryWindow time.Duration
 	FanLogPath    string
@@ -37,6 +40,7 @@ func NewServer(opts ServerOptions) *Server {
 	return &Server{
 		version:       opts.Version,
 		provider:      opts.Provider,
+		hardware:      opts.Hardware,
 		pollInterval:  opts.PollInterval,
 		historyWindow: opts.HistoryWindow,
 		fanLogPath:    opts.FanLogPath,

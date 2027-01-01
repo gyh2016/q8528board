@@ -104,6 +104,24 @@ func main() {
 	go diskSvc.Run(ctx)
 
 	fanMod := api.NewFanModule(fanStore, cfg.FanLog, hub)
+	var customCal *fanconf.CalibrationProfile
+	if cfg.FanCalibration != "" && cfg.FanCalibration != "auto" {
+		if parsedCal, err := fanconf.ParseCalibrationSpec(cfg.FanCalibration); err != nil {
+			log.Printf("warning: invalid Q8528_FAN_CALIBRATION (%q): %v; falling back to auto detection", cfg.FanCalibration, err)
+		} else {
+			customCal = &parsedCal
+			log.Printf("fan calibration override loaded (available=%v, source=%s, profile=%s)",
+				parsedCal.Available, parsedCal.Source, parsedCal.ProfileName)
+		}
+	}
+	fanMod.SetCalibrationResolver(func() fanconf.CalibrationProfile {
+		if customCal != nil {
+			return *customCal
+		}
+		dev := hwSvc.DeviceSummary()
+		cal, _ := fanconf.ResolveCalibration("", dev.Model, dev.MainboardModel, cfg.Mock)
+		return cal
+	})
 	telemetryCollector.RegisterEnricher(diskSvc.EnrichTelemetry)
 	telemetryCollector.RegisterEnricher(func(_ context.Context, snap *platform.TelemetrySnapshot) {
 		fanMod.ObserveTelemetry(*snap)
@@ -118,6 +136,7 @@ func main() {
 	srv := api.NewServer(api.ServerOptions{
 		Version:       version,
 		Provider:      provider,
+		Hardware:      hwSvc,
 		PollInterval:  cfg.PollInterval,
 		HistoryWindow: cfg.HistoryWindow,
 		FanLogPath:    cfg.FanLog,

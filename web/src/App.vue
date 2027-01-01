@@ -10,7 +10,7 @@ import { useTheme, type ThemePreference } from './composables/useTheme'
 import { getActiveModules } from './modules/registry'
 
 const route = useRoute()
-const { systemInfo, isMock } = useSystemInfo()
+const { systemInfo, isMock, deviceModel } = useSystemInfo()
 const { latest, connectionState, activeFanTest, ledSnapshot } = useTelemetry()
 const { preference, setTheme } = useTheme()
 
@@ -76,9 +76,10 @@ const testRemainingSec = computed(() => {
 const testPillLabel = computed(() => {
   const st = activeFanTest.value
   if (!st.active) return ''
-  if (st.phase === 'waiting_host') return `切速中 ${st.target_rpm} RPM`
-  if (st.phase === 'ramping') return `稳速中 ${st.target_rpm} RPM`
-  return `试速 ${st.target_rpm} RPM · ${testRemainingSec.value}s`
+  const speedText = st.target_rpm ? `${st.target_rpm} RPM` : `PWM ${st.target_pwm ?? '--'}`
+  if (st.phase === 'waiting_host') return `切速中 ${speedText}`
+  if (st.phase === 'ramping') return `稳速中 ${speedText}`
+  return `试速 ${speedText} · ${testRemainingSec.value}s`
 })
 
 const navModules = computed(() => getActiveModules(systemInfo.value?.modules))
@@ -92,6 +93,7 @@ const currentTitle = computed(() => {
 const hasGlobalAlert = computed(
   () =>
     latest.value?.fan.fault === true ||
+    Boolean(latest.value?.fans?.some((f) => f.fault === true)) ||
     (latest.value?.cpu.package_throttle_count ?? 0) > 0,
 )
 
@@ -145,7 +147,7 @@ function sidebarMeta(id: string): string {
                 Q8528Board
               </div>
               <div class="qb-mono text-[10.5px] text-[var(--qb-text-3)]">
-                TS-466C · IT8528
+                {{ deviceModel }} · IT8528
               </div>
             </div>
           </RouterLink>

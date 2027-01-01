@@ -345,3 +345,43 @@ func TestTesterTelemetryPhaseTransitions(t *testing.T) {
 		t.Fatalf("unexpected phase sequence: %v", phases)
 	}
 }
+
+func TestResolveCalibrationModelAwareAndCustomSpecs(t *testing.T) {
+	// Auto-detect TS-466C via VPD model or SAQ94 mainboard
+	cal466, err := ResolveCalibration("", "TS-466C", "SAQ94", false)
+	if err != nil || !cal466.Available || cal466.Source != "preset_ts466c" {
+		t.Fatalf("expected TS-466C preset auto-enabled, got %+v err=%v", cal466, err)
+	}
+
+	// Unknown/other QNAP model defaults cleanly to PWM-only (Available=false)
+	cal664, err := ResolveCalibration("", "TS-664", "Q0700", false)
+	if err != nil || cal664.Available || cal664.Source != "none" {
+		t.Fatalf("expected non-TS-466C model to disable RPM calibration by default, got %+v err=%v", cal664, err)
+	}
+	rpm := 1200
+	if _, err := cal664.ConvertRPMInput(DefaultConfig(), &rpm, nil, nil, nil); err == nil {
+		t.Fatalf("expected ConvertRPMInput to fail when calibration is disabled")
+	}
+
+	// Custom inline PWM:RPM calibration points
+	custom, err := ParseCalibrationSpec("60:700,140:1400,255:2200")
+	if err != nil || !custom.Available || custom.Source != "custom" || custom.MinRPM() != 700 || custom.MaxRPM() != 2200 {
+		t.Fatalf("unexpected custom inline calibration: %+v err=%v", custom, err)
+	}
+	if got := custom.RPMToPWM(1400); got != 140 {
+		t.Fatalf("custom RPMToPWM(1400) = %d, want 140", got)
+	}
+
+	// Reject non-monotonic custom calibration
+	if _, err := ParseCalibrationSpec("60:1200,120:900,255:2000"); err == nil {
+		t.Fatalf("expected error for non-monotonic RPM calibration")
+	}
+
+	// Custom JSON file calibration
+	jsonPath := filepath.Join(t.TempDir(), "cal.json")
+	_ = os.WriteFile(jsonPath, []byte(`{"profile_name":"Noctua NF-A12","points":[{"pwm":50,"rpm":600},{"pwm":255,"rpm":2000}]}`), 0o644)
+	fromFile, err := ParseCalibrationSpec(jsonPath)
+	if err != nil || !fromFile.Available || fromFile.ProfileName != "Noctua NF-A12" || fromFile.MinRPM() != 600 || fromFile.MaxRPM() != 2000 {
+		t.Fatalf("unexpected JSON file calibration: %+v err=%v", fromFile, err)
+	}
+}

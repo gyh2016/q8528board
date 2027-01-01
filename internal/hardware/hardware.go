@@ -76,6 +76,45 @@ func (s *Service) Get() Info {
 	return info
 }
 
+// DeviceSummary holds concise VPD identity fields exposed on /api/v1/system/info.
+type DeviceSummary struct {
+	Model          string `json:"model"`
+	MainboardModel string `json:"mainboard_model,omitempty"`
+	BackplaneModel string `json:"backplane_model,omitempty"`
+}
+
+// DeviceSummary extracts model, mainboard model, and backplane model from cached VPD info.
+func (s *Service) DeviceSummary() DeviceSummary {
+	info := s.Get()
+	summary := DeviceSummary{Model: "QNAP"}
+
+	find := func(fields []VPDField, key string) string {
+		for _, f := range fields {
+			if f.Key == key {
+				return strings.TrimSpace(f.Value)
+			}
+		}
+		return ""
+	}
+
+	mbModel := find(info.Mainboard, "mainboard_model")
+	mbName := find(info.Mainboard, "mainboard_name")
+	bpModel := find(info.Backplane, "backplane_model")
+	encNick := find(info.Enclosure, "enclosure_nickname")
+
+	summary.MainboardModel = mbModel
+	summary.BackplaneModel = bpModel
+	switch {
+	case encNick != "":
+		summary.Model = encNick
+	case mbName != "":
+		summary.Model = mbName
+	case mbModel != "":
+		summary.Model = mbModel
+	}
+	return summary
+}
+
 // Refresh forces a serialized re-read from the underlying hardware reader and updates the cache.
 func (s *Service) Refresh() Info {
 	s.mu.Lock()

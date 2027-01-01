@@ -68,13 +68,22 @@ const boardSummary = computed(() => {
 const capabilityRows = computed(() => {
   const info = systemInfo.value
   if (!info) return []
+  const cpuDriver = info.sensors.cpu_sensor_driver || 'coretemp / k10temp'
+  const cpuDetail =
+    (info.sensors.cpu_core_count ?? 0) > 0
+      ? `驱动 ${cpuDriver} · 封装 + ${info.sensors.cpu_core_count} 个核心传感器`
+      : `驱动 ${cpuDriver} · 封装/Tdie 温度`
+  const ecDetail =
+    info.sensors.qnap8528_hwmon_detected
+      ? `${info.sensors.fan_count ?? 1} 路风扇 / ${info.sensors.ec_temp_count ?? 0} 路有效 EC 温度`
+      : '未探测到 qnap8528 hwmon'
   return [
-    { label: 'CPU 传感器 (coretemp)', ok: info.sensors.coretemp_detected, detail: 'temp1_input ~ temp5_input' },
-    { label: 'EC 传感器 (qnap8528 hwmon)', ok: info.sensors.qnap8528_hwmon_detected, detail: 'fan1_input / pwm1 / temp1 / temp6' },
-    { label: '风扇故障与控制权节点', ok: info.sensors.fan_fault_supported && info.sensors.pwm_enable_supported, detail: 'fan1_fault / pwm1_enable' },
+    { label: `CPU 温度传感器 (${cpuDriver})`, ok: info.sensors.coretemp_detected, detail: cpuDetail },
+    { label: 'EC 传感器 (qnap8528 hwmon)', ok: info.sensors.qnap8528_hwmon_detected, detail: ecDetail },
+    { label: '风扇故障与控制权节点', ok: info.sensors.fan_fault_supported && info.sensors.pwm_enable_supported, detail: 'fan*_fault / pwm*_enable' },
     { label: 'CPU 过热降频计数', ok: info.sensors.throttle_count_supported, detail: 'package_throttle_count' },
     { label: 'fan.conf 写权限', ok: Boolean(info.modules.fan.writable), detail: '原地覆写（保留 inode）' },
-    { label: '宿主机温控日志', ok: info.sensors.fan_log_readable, detail: '/tmp/qnap8528_fan.log (只读)' },
+    { label: '宿主机温控日志', ok: info.sensors.fan_log_readable, detail: 'Q8528_FAN_LOG (只读)' },
     { label: 'LED 目录写权限', ok: Boolean(info.modules.leds.writable), detail: '/host/leds:rw 独立并行挂载' },
     {
       label: '硬盘测温采集',

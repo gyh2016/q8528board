@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"q8528board/internal/hardware"
 	"q8528board/internal/logtail"
 	"q8528board/internal/platform"
 )
@@ -13,6 +14,7 @@ type systemInfoResponse struct {
 	App              string                  `json:"app"`
 	Version          string                  `json:"version"`
 	Mode             string                  `json:"mode"`
+	Device           hardware.DeviceSummary  `json:"device"`
 	PollIntervalMs   int64                   `json:"poll_interval_ms"`
 	HistoryWindowSec int64                   `json:"history_window_sec"`
 	Modules          map[string]ModuleStatus `json:"modules"`
@@ -48,11 +50,17 @@ func (s *Server) handleSystemInfo(w http.ResponseWriter, r *http.Request) {
 		modules[mod.Name()] = mod.Status()
 	}
 
+	device := hardware.DeviceSummary{Model: "QNAP"}
+	if s.hardware != nil {
+		device = s.hardware.DeviceSummary()
+	}
+
 	_, logOK := logtail.CurrentOffset(s.fanLogPath)
 	resp := systemInfoResponse{
 		App:              "Q8528Board",
 		Version:          s.version,
 		Mode:             s.provider.Mode(),
+		Device:           device,
 		PollIntervalMs:   s.pollInterval.Milliseconds(),
 		HistoryWindowSec: int64(s.historyWindow.Seconds()),
 		Modules:          modules,

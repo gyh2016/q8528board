@@ -52,8 +52,9 @@ type TestStatus struct {
 // Tester orchestrates safe, auto-restoring temporary fan speed tests exclusively
 // via primary fan.conf (never writing pwm1 directly).
 type Tester struct {
-	store    *Store
-	onChange func(TestStatus)
+	store       *Store
+	onChange    func(TestStatus)
+	calResolver func() CalibrationProfile
 
 	mu                sync.Mutex
 	active            bool
@@ -85,20 +86,44 @@ func NewTester(store *Store, onChange func(TestStatus)) *Tester {
 	}
 }
 
+// SetCalibrationResolver injects a model-aware / custom calibration resolver.
+func (t *Tester) SetCalibrationResolver(fn func() CalibrationProfile) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.calResolver = fn
+}
+
+func (t *Tester) resolveCalibration() CalibrationProfile {
+	t.mu.Lock()
+	fn := t.calResolver
+	t.mu.Unlock()
+	if fn != nil {
+		return fn()
+	}
+	return TS466CCalibration()
+}
+
 // Start applies a temporary fixed fan speed via primary fan.conf and schedules automatic restoration.
 func (t *Tester) Start(req TestRequest, logCursor int64) (TestStatus, error) {
+	cal := t.resolveCalibration()
 	var targetPWM, targetRPM int
 
 	switch {
 	case req.RPM != nil:
-		if *req.RPM < MinTargetRPM || *req.RPM > MaxTargetRPM {
+		if !cal.Available {
 			return TestStatus{}, &ValidationError{
 				Field:   "rpm",
-				Message: fmt.Sprintf("试速目标转速必须在 %d~%d RPM 之间", MinTargetRPM, MaxTargetRPM),
+				Message: "当前机型未配置风扇校准表，请直接按 PWM 占空比启动试速",
+			}
+		}
+		if *req.RPM < cal.MinRPM() || *req.RPM > cal.MaxRPM() {
+			return TestStatus{}, &ValidationError{
+				Field:   "rpm",
+				Message: fmt.Sprintf("试速目标转速必须在 %d~%d RPM 之间", cal.MinRPM(), cal.MaxRPM()),
 			}
 		}
 		targetRPM = *req.RPM
-		targetPWM = RPMToPWM(targetRPM)
+		targetPWM = cal.RPMToPWM(targetRPM)
 	case req.PWM != nil:
 		if *req.PWM < MinSafePWM || *req.PWM > MaxSafePWM {
 			return TestStatus{}, &ValidationError{
@@ -107,7 +132,9 @@ func (t *Tester) Start(req TestRequest, logCursor int64) (TestStatus, error) {
 			}
 		}
 		targetPWM = *req.PWM
-		targetRPM = PWMToRPM(targetPWM)
+		if cal.Available {
+			targetRPM = cal.PWMToRPM(targetPWM)
+		}
 	default:
 		return TestStatus{}, &ValidationError{
 			Field:   "rpm",
@@ -228,8 +255,11 @@ func (t *Tester) ObserveTelemetry(pwm *int, rpm *int, pwmEnable *int) {
 	pwmMatched := pwm != nil && intAbs(*pwm-t.targetPWM) <= pwmMatchTolerance &&
 		(pwmEnable == nil || *pwmEnable == 1)
 
-	rpmTol := int(math.Max(120, float64(t.targetRPM)*0.08))
-	rpmMatched := rpm == nil || intAbs(*rpm-t.targetRPM) <= rpmTol
+	rpmMatched := false
+	if t.targetRPM > 0 {
+		rpmTol := int(math.Max(120, float64(t.targetRPM)*0.08))
+		rpmMatched = rpm == nil || intAbs(*rpm-t.targetRPM) <= rpmTol
+	}
 
 	now := time.Now()
 	changed := false

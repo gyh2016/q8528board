@@ -219,7 +219,11 @@ func (p *Provider) stepFanControl(logState bool) {
 func (p *Provider) ProbeCapabilities(_ context.Context) platform.SensorCapabilities {
 	return platform.SensorCapabilities{
 		CoretempDetected:       true,
+		CPUSensorDriver:        "coretemp",
+		CPUCoreCount:           4,
 		Qnap8528HwmonDetected:  true,
+		FanCount:               1,
+		ECTempCount:            2,
 		FanFaultSupported:      true,
 		PWMEnableSupported:     true,
 		ThrottleCountSupported: true,
@@ -239,6 +243,7 @@ func (p *Provider) ReadTelemetry(_ context.Context) (platform.TelemetrySnapshot,
 
 	rpm := pwmToRPM(pwm)
 	pct := round1(float64(pwm) / 255.0 * 100.0)
+	ctrlMode := platform.ControlModeFromPWMEnable(&pwmEnable)
 
 	// Realistic correlated CPU/memory/disk I/O telemetry for local mock preview.
 	sec := now.Sub(p.startTime).Seconds()
@@ -257,14 +262,30 @@ func (p *Provider) ReadTelemetry(_ context.Context) (platform.TelemetrySnapshot,
 			CPUMax:   &cpuMax,
 			Sys:      &sys,
 			Case:     &caseTemp,
+			ECTemps: []platform.ECTempChannel{
+				{ID: "temp1", Label: "主板 SYS", TempC: sys},
+				{ID: "temp6", Label: "机箱 CASE", TempC: caseTemp},
+			},
 		},
 		Fan: platform.FanTelemetry{
 			RPM:         &rpm,
 			PWM:         &pwm,
 			PWMPercent:  &pct,
 			PWMEnable:   &pwmEnable,
-			ControlMode: platform.ControlModeFromPWMEnable(&pwmEnable),
+			ControlMode: ctrlMode,
 			Fault:       &fault,
+		},
+		Fans: []platform.FanChannel{
+			{
+				ID:          "fan1",
+				Label:       "风扇 1",
+				RPM:         &rpm,
+				PWM:         &pwm,
+				PWMPercent:  &pct,
+				PWMEnable:   &pwmEnable,
+				ControlMode: ctrlMode,
+				Fault:       &fault,
+			},
 		},
 		CPU: platform.CPUTelemetry{
 			PackageThrottleCount: &throttle,

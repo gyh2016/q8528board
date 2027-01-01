@@ -16,10 +16,11 @@ import (
 // temporary acoustic speed previews, and host fan_ctrl.sh log inspection.
 // It NEVER writes directly to hwmon pwm1 or pwm1_enable.
 type FanModule struct {
-	store   *fanconf.Store
-	tester  *fanconf.Tester
-	logPath string
-	hub     *sse.Hub
+	store       *fanconf.Store
+	tester      *fanconf.Tester
+	logPath     string
+	hub         *sse.Hub
+	calResolver func() fanconf.CalibrationProfile
 }
 
 func NewFanModule(store *fanconf.Store, logPath string, hub *sse.Hub) *FanModule {
@@ -34,6 +35,21 @@ func NewFanModule(store *fanconf.Store, logPath string, hub *sse.Hub) *FanModule
 		}
 	})
 	return m
+}
+
+// SetCalibrationResolver injects a model-aware / custom calibration resolver used across config & acoustic tests.
+func (m *FanModule) SetCalibrationResolver(fn func() fanconf.CalibrationProfile) {
+	m.calResolver = fn
+	if m.tester != nil {
+		m.tester.SetCalibrationResolver(fn)
+	}
+}
+
+func (m *FanModule) activeCalibration() fanconf.CalibrationProfile {
+	if m.calResolver != nil {
+		return m.calResolver()
+	}
+	return fanconf.TS466CCalibration()
 }
 
 // Shutdown restores original fan.conf if a temporary speed test is active on exit.
@@ -119,11 +135,12 @@ func (m *FanModule) handleGetConfig(w http.ResponseWriter, _ *http.Request) {
 		meta.Mtime = savedMtime
 	}
 
+	cal := m.activeCalibration()
 	writeJSON(w, http.StatusOK, fanConfigResponse{
 		FanConfig:   cfg,
 		Meta:        meta,
-		Calibration: fanconf.GetCalibrationInfo(),
-		RPMView:     fanconf.ToRPMView(cfg),
+		Calibration: cal.Info(),
+		RPMView:     cal.ToRPMView(cfg),
 		Test:        m.tester.Status(),
 		HostBackup:  logtail.ReadLatestHostBackupStatus(m.logPath),
 	})
@@ -138,9 +155,10 @@ func (m *FanModule) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	cal := m.activeCalibration()
 	cfgToSave := req.FanConfig
 	if req.InputUnit == "rpm" {
-		converted, err := fanconf.ConvertRPMInput(cfgToSave, req.FixedRPM, req.MinRPM, req.MaxRPM, req.CurvesRPM)
+		converted, err := cal.ConvertRPMInput(cfgToSave, req.FixedRPM, req.MinRPM, req.MaxRPM, req.CurvesRPM)
 		if err != nil {
 			var valErr *fanconf.ValidationError
 			if errors.As(err, &valErr) {
@@ -213,7 +231,7 @@ func (m *FanModule) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		ExpectedReloadSec: res.ExpectedReloadSec,
 		LogCursor:         logCursor,
 		AppliedConfig:     cfgToSave,
-		RPMView:           fanconf.ToRPMView(cfgToSave),
+		RPMView:           cal.ToRPMView(cfgToSave),
 	})
 }
 
@@ -258,6 +276,11 @@ func (m *FanModule) handleStopTest(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, st)
 }
 
+type fanLogsResponse struct {
+	logtail.Result
+	HostBackup *logtail.HostBackupStatus `json:"host_backup,omitempty"`
+}
+
 func (m *FanModule) handleGetLogs(w http.ResponseWriter, r *http.Request) {
 	lines := 100
 	if raw := r.URL.Query().Get("lines"); raw != "" {
@@ -277,7 +300,10 @@ func (m *FanModule) handleGetLogs(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "读取温控日志失败: "+err.Error(), "")
 			return
 		}
-		writeJSON(w, http.StatusOK, res)
+		writeJSON(w, http.StatusOK, fanLogsResponse{
+			Result:     res,
+			HostBackup: logtail.ParseHostBackupStatusOptional(res.Lines),
+		})
 		return
 	}
 
@@ -286,5 +312,8 @@ func (m *FanModule) handleGetLogs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "读取温控日志失败: "+err.Error(), "")
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	writeJSON(w, http.StatusOK, fanLogsResponse{
+		Result:     res,
+		HostBackup: logtail.ParseHostBackupStatusOptional(res.Lines),
+	})
 }

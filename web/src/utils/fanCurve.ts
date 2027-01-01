@@ -75,7 +75,7 @@ export const CHANNEL_DEFS: ChannelMeta[] = [
     label: 'CPU 封装',
     shortLabel: 'CPU 封装',
     liveSupported: true,
-    description: 'coretemp temp1_input',
+    description: 'CPU 封装 / Tdie 温度传感器',
   },
   {
     key: 'sys',
@@ -83,7 +83,7 @@ export const CHANNEL_DEFS: ChannelMeta[] = [
     label: '主板 SYS',
     shortLabel: '主板',
     liveSupported: true,
-    description: 'qnap8528 temp1_input',
+    description: 'qnap8528 主板 EC 温度',
   },
   {
     key: 'cpu_max',
@@ -91,7 +91,7 @@ export const CHANNEL_DEFS: ChannelMeta[] = [
     label: 'CPU 最高核',
     shortLabel: 'CPU 核心',
     liveSupported: true,
-    description: 'coretemp temp2~5 最大值',
+    description: 'CPU 各核心 / Tccd 最高温度',
   },
   {
     key: 'case',
@@ -99,7 +99,7 @@ export const CHANNEL_DEFS: ChannelMeta[] = [
     label: '机箱 CASE',
     shortLabel: '机箱',
     liveSupported: true,
-    description: 'qnap8528 temp6_input',
+    description: 'qnap8528 机箱 / 背板 EC 温度',
   },
   {
     key: 'hdd_max',
@@ -115,7 +115,7 @@ export const CHANNEL_DEFS: ChannelMeta[] = [
     label: 'NVMe 最高',
     shortLabel: 'NVMe',
     liveSupported: true,
-    description: 'NVMe SSD hwmon 最高温',
+    description: 'NVMe SSD 最高温度',
   },
 ]
 
@@ -356,14 +356,16 @@ export function syncRpmViewFromPwm(
 export function validateRpmDraft(
   cfg: FanConfig,
   rpmView: FanConfigRPMView,
+  minRpm = MIN_TARGET_RPM,
+  maxRpm = MAX_TARGET_RPM,
 ): Record<string, string> {
   const errs: Record<string, string> = {}
 
   if (!['auto', 'fixed', 'ec'].includes(cfg.mode)) {
     errs.mode = '运行模式必须为 auto / fixed / ec'
   }
-  if (!Number.isInteger(rpmView.fixed_rpm) || rpmView.fixed_rpm < MIN_TARGET_RPM || rpmView.fixed_rpm > MAX_TARGET_RPM) {
-    errs.fixed_rpm = `固定转速必须在 ${MIN_TARGET_RPM}~${MAX_TARGET_RPM} RPM 之间`
+  if (!Number.isInteger(rpmView.fixed_rpm) || rpmView.fixed_rpm < minRpm || rpmView.fixed_rpm > maxRpm) {
+    errs.fixed_rpm = `固定转速必须在 ${minRpm}~${maxRpm} RPM 之间`
   }
   if (!Number.isInteger(cfg.interval) || cfg.interval < 1 || cfg.interval > 60) {
     errs.interval = 'INTERVAL 必须在 1~60 秒之间'
@@ -371,11 +373,11 @@ export function validateRpmDraft(
   if (!Number.isInteger(cfg.disk_interval) || cfg.disk_interval < 10 || cfg.disk_interval > 600) {
     errs.disk_interval = 'DISK_INTERVAL 必须在 10~600 秒之间'
   }
-  if (!Number.isInteger(rpmView.min_rpm) || rpmView.min_rpm < MIN_TARGET_RPM || rpmView.min_rpm > MAX_TARGET_RPM) {
-    errs.min_rpm = `最低转速必须在 ${MIN_TARGET_RPM}~${MAX_TARGET_RPM} RPM 之间`
+  if (!Number.isInteger(rpmView.min_rpm) || rpmView.min_rpm < minRpm || rpmView.min_rpm > maxRpm) {
+    errs.min_rpm = `最低转速必须在 ${minRpm}~${maxRpm} RPM 之间`
   }
-  if (!Number.isInteger(rpmView.max_rpm) || rpmView.max_rpm < MIN_TARGET_RPM || rpmView.max_rpm > MAX_TARGET_RPM) {
-    errs.max_rpm = `最高转速必须在 ${MIN_TARGET_RPM}~${MAX_TARGET_RPM} RPM 之间`
+  if (!Number.isInteger(rpmView.max_rpm) || rpmView.max_rpm < minRpm || rpmView.max_rpm > maxRpm) {
+    errs.max_rpm = `最高转速必须在 ${minRpm}~${maxRpm} RPM 之间`
   } else if (rpmView.min_rpm > rpmView.max_rpm) {
     errs.max_rpm = '最高转速不能低于最低转速'
   }
@@ -397,8 +399,8 @@ export function validateRpmDraft(
         errs[field] = `${ch.confKey} 第 ${i + 1} 点温度需为 0~150 整数`
         break
       }
-      if (!Number.isInteger(pt.rpm) || pt.rpm < MIN_TARGET_RPM || pt.rpm > MAX_TARGET_RPM) {
-        errs[field] = `${ch.confKey} 第 ${i + 1} 点转速需在 ${MIN_TARGET_RPM}~${MAX_TARGET_RPM} RPM 之间`
+      if (!Number.isInteger(pt.rpm) || pt.rpm < minRpm || pt.rpm > maxRpm) {
+        errs[field] = `${ch.confKey} 第 ${i + 1} 点转速需在 ${minRpm}~${maxRpm} RPM 之间`
         break
       }
       if (i > 0 && pt.temp <= pts[i - 1].temp) {

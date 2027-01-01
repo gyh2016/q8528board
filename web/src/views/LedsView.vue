@@ -10,9 +10,11 @@ import {
 } from '../api/client'
 import type { LEDSnapshot, LEDState } from '../api/types'
 import LedLamp from '../components/LedLamp.vue'
+import { useSystemInfo } from '../composables/useSystemInfo'
 import { setLEDSnapshot, useTelemetry } from '../composables/useTelemetry'
 
 const { ledSnapshot } = useTelemetry()
+const { deviceModel, backplaneModel } = useSystemInfo()
 
 const loading = ref(false)
 const busyId = ref<string | null>(null)
@@ -65,17 +67,14 @@ const showColdBootNotice = computed(() => {
 })
 
 function bezelLabel(item: LEDState): string {
-  const map: Record<string, string> = {
-    status: 'STATUS',
-    usb: 'USB',
-    hdd1: 'HDD1',
-    hdd2: 'HDD2',
-    hdd3: 'HDD3',
-    hdd4: 'HDD4',
-    m2ssd1: 'M.2 1',
-    m2ssd2: 'M.2 2',
-  }
-  return map[item.id] ?? item.id.toUpperCase()
+  if (item.id === 'status') return 'STATUS'
+  if (item.id === 'usb') return 'USB'
+  if (item.id === 'ident') return 'IDENT'
+  if (item.id === 'jbod') return 'JBOD'
+  if (item.id.toLowerCase() === '10gbe') return '10G'
+  if (item.id.startsWith('hdd')) return `HDD${item.id.slice(3)}`
+  if (item.id.startsWith('m2ssd')) return `M.2 ${item.id.slice(5)}`
+  return item.id.toUpperCase()
 }
 
 function shouldShowBezelDivider(idx: number): boolean {
@@ -84,7 +83,7 @@ function shouldShowBezelDivider(idx: number): boolean {
   const prev = items[idx - 1]?.kind
   const cur = items[idx]?.kind
   const groupOf = (k: string | undefined) =>
-    k === 'status' || k === 'usb' ? 'sys' : k === 'hdd' ? 'hdd' : 'ssd'
+    k === 'status' || k === 'usb' ? 'sys' : k === 'hdd' ? 'hdd' : k === 'm2ssd' ? 'ssd' : 'other'
   return groupOf(prev) !== groupOf(cur)
 }
 
@@ -93,12 +92,17 @@ function itemDescription(item: LEDState): string {
     case 'status':
       return '红/绿双色状态灯'
     case 'usb':
-      return '一键拷贝蓝灯'
+      return '前置 USB 拷贝蓝灯'
     case 'hdd':
-      return '背板读写绿闪 · 支持红闪定位'
+      return backplaneModel.value
+        ? `${backplaneModel.value} 背板读写绿闪（示意） · 支持红闪定位`
+        : '背板读写绿闪（示意） · 支持红闪定位'
     case 'm2ssd':
       return 'EC 绿灯 / 红闪定位'
     default:
+      if (item.id === 'ident') return '机箱定位识别灯'
+      if (item.id === 'jbod') return '扩展柜指示灯'
+      if (item.id.toLowerCase() === '10gbe') return '10GbE 网络指示灯'
       return item.kind
   }
 }
@@ -579,11 +583,11 @@ onUnmounted(() => {
         </div>
 
         <div class="qb-panel-body flex flex-col gap-3.5">
-          <!-- Simulated TS-466C Front Bezel Strip -->
+          <!-- Simulated Front Bezel Strip -->
           <div class="bezel-strip">
             <div class="flex items-center gap-2.5">
               <span class="qb-mono text-[11px] tracking-[0.08em] text-[var(--qb-text-3)]">
-                QNAP TS-466C FRONT BEZEL
+                {{ deviceModel.toUpperCase().startsWith('QNAP') ? deviceModel.toUpperCase() : `QNAP ${deviceModel.toUpperCase()}` }} FRONT BEZEL
               </span>
               <span class="qb-badge-xs qb-mono tabular-nums">亮度 {{ sliderValue }}%</span>
             </div>

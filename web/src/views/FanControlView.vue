@@ -62,14 +62,18 @@ const saveError = ref<string | null>(null)
 const conflictNotice = ref(false)
 const externalUpdateNotice = ref(false)
 
-// Default to RPM editing (900..2500); backend converts RPM -> PWM on save & acoustic test.
-const unit = ref<SpeedUnit>('rpm')
+// Default unit adapts to calibration availability once loaded (TS-466C / custom -> RPM; other models -> PWM).
+const unit = ref<SpeedUnit>('pwm')
+let unitInitialized = false
 const calibration = ref<CalibrationInfo>({
+  available: false,
+  source: 'none',
+  profile_name: '',
   min_rpm: MIN_TARGET_RPM,
   max_rpm: MAX_TARGET_RPM,
   min_pwm: 76,
   max_pwm: 255,
-  points: DEFAULT_CALIBRATION_POINTS,
+  points: [],
   raw_measured: [],
 })
 
@@ -81,7 +85,7 @@ const meta = ref<FanConfigMeta | null>(null)
 const hostBackup = ref<HostBackupStatus>({
   status: 'unknown',
   ok: true,
-  message: '由宿主机热加载后自动同步至 /volume1/Backup/qnap8528/fan.conf',
+  message: '',
 })
 
 const activeChannel = ref<CurveChannelKey>('cpu_pkg')
@@ -90,12 +94,40 @@ const stashedRpmCurves = ref<Partial<Record<CurveChannelKey, CurvePointRPM[]>>>(
 
 // Temporary acoustic speed test state
 const customTestRpm = ref(1500)
-const customTestPwm = ref(134)
+const customTestPwm = ref(140)
 const testDurationSec = ref<20 | 30 | 60>(30)
 const testBusy = ref(false)
 const testError = ref<string | null>(null)
 const nowMs = ref(Date.now())
-const quickRpmPresets = [900, 1200, 1500, 1800, 2100, 2500]
+const quickPwmPresets = [80, 110, 140, 180, 220, 255]
+
+const calibrationAvailable = computed(
+  () => calibration.value.available && calibration.value.points.length >= 2,
+)
+const calMinRpm = computed(() =>
+  calibrationAvailable.value && calibration.value.min_rpm > 0
+    ? calibration.value.min_rpm
+    : MIN_TARGET_RPM,
+)
+const calMaxRpm = computed(() =>
+  calibrationAvailable.value && calibration.value.max_rpm > calMinRpm.value
+    ? calibration.value.max_rpm
+    : MAX_TARGET_RPM,
+)
+const quickRpmPresets = computed(() => {
+  if (calibration.value.source === 'preset_ts466c') {
+    return [900, 1200, 1500, 1800, 2100, 2500]
+  }
+  const min = calMinRpm.value
+  const max = calMaxRpm.value
+  const steps = 5
+  const out: number[] = []
+  for (let i = 0; i <= steps; i++) {
+    const v = Math.round((min + ((max - min) * i) / steps) / 50) * 50
+    if (out.length === 0 || out[out.length - 1] !== v) out.push(v)
+  }
+  return out
+})
 
 interface ReloadTracker {
   status: 'idle' | 'waiting' | 'confirmed' | 'timeout'
@@ -129,45 +161,6 @@ const reload = ref<ReloadTracker>({
   expanded: false,
 })
 
-function parseHostBackupLog(lines: string[]): HostBackupStatus | null {
-  for (let i = lines.length - 1; i >= 0; i--) {
-    const line = lines[i]
-    if (line.includes('Synced fan.conf to')) {
-      return {
-        status: 'synced',
-        ok: true,
-        message: '宿主机已自动同步备份至 /volume1/Backup/qnap8528/fan.conf',
-        line,
-      }
-    }
-    if (line.includes('Backup fan.conf already identical, skipped copy')) {
-      return {
-        status: 'skipped_identical',
-        ok: true,
-        message: '宿主机备份内容已一致，跳过重复复制',
-        line,
-      }
-    }
-    if (line.includes('missing, skipped sync')) {
-      return {
-        status: 'warn_dir_missing',
-        ok: false,
-        message: '宿主机告警：备份目录 /volume1/Backup/qnap8528 不存在，已跳过同步',
-        line,
-      }
-    }
-    if (line.includes('Failed to sync fan.conf')) {
-      return {
-        status: 'warn_sync_failed',
-        ok: false,
-        message: '宿主机告警：同步备份至 /volume1/Backup/qnap8528/fan.conf 失败',
-        line,
-      }
-    }
-  }
-  return null
-}
-
 const hostBackupBadge = computed(() => {
   const hb = hostBackup.value
   switch (hb.status) {
@@ -179,7 +172,7 @@ const hostBackupBadge = computed(() => {
     case 'warn_sync_failed':
       return { text: '▲ 宿主机备份告警', cls: 'qb-tag-warn' }
     default:
-      return { text: '宿主机自动备份', cls: '' }
+      return null
   }
 })
 
@@ -192,17 +185,36 @@ const CAL_PAD = { left: 42, right: 16, top: 14, bottom: 24 }
 const CAL_PW = CAL_W - CAL_PAD.left - CAL_PAD.right
 const CAL_PH = CAL_H - CAL_PAD.top - CAL_PAD.bottom
 
+const rawCalPoints = computed(() =>
+  calibration.value.raw_measured.length ? calibration.value.raw_measured : calPoints.value,
+)
+
+const calYBounds = computed(() => {
+  const rpms = rawCalPoints.value.map((d) => d.rpm)
+  const minVal = rpms.length ? Math.min(...rpms) : 600
+  const maxVal = rpms.length ? Math.max(...rpms) : 2600
+  const low = Math.max(0, Math.floor((minVal - 150) / 100) * 100)
+  const high = Math.ceil((maxVal + 150) / 100) * 100
+  return { low, high: Math.max(low + 400, high) }
+})
+
+const calYTicks = computed(() => {
+  const { low, high } = calYBounds.value
+  return [0, 1, 2, 3].map((i) => Math.round((low + ((high - low) * i) / 3) / 50) * 50)
+})
+
+const hasNonMonotonicZone = computed(
+  () => calibrationAvailable.value && rawCalPoints.value.some((p) => p.pwm < calibration.value.min_pwm),
+)
+
 function calX(pwm: number): number {
   return CAL_PAD.left + ((pwm - 30) / 230) * CAL_PW
 }
 
 function calY(rpm: number): number {
-  return CAL_PAD.top + CAL_PH - ((rpm - 600) / 2000) * CAL_PH
+  const { low, high } = calYBounds.value
+  return CAL_PAD.top + CAL_PH - ((rpm - low) / (high - low)) * CAL_PH
 }
-
-const rawCalPoints = computed(() =>
-  calibration.value.raw_measured.length ? calibration.value.raw_measured : calPoints.value,
-)
 
 const rawCalPolyline = computed(() =>
   rawCalPoints.value.map((d) => `${calX(d.pwm).toFixed(1)},${calY(d.rpm).toFixed(1)}`).join(' '),
@@ -215,8 +227,12 @@ const ctlCalPolyline = computed(() =>
 function voteBarPct(key: CurveChannelKey): number {
   const pwm = evalSummary.value?.perChannel[key] ?? 0
   if (pwm <= 0) return 0
-  const rpm = pwmToRpm(pwm, calPoints.value)
-  return Math.max(4, Math.min(100, ((rpm - 700) / 1800) * 100))
+  if (calibrationAvailable.value) {
+    const rpm = pwmToRpm(pwm, calPoints.value)
+    const span = Math.max(100, calMaxRpm.value - calMinRpm.value + 200)
+    return Math.max(4, Math.min(100, ((rpm - (calMinRpm.value - 200)) / span) * 100))
+  }
+  return Math.max(4, Math.min(100, (pwm / 255) * 100))
 }
 
 let reloadTimer: number | null = null
@@ -286,8 +302,8 @@ const isDirty = computed(() => {
 
 const validationErrors = computed(() => {
   if (!draft.value) return {} as Record<string, string>
-  if (unit.value === 'rpm' && rpmDraft.value) {
-    return validateRpmDraft(draft.value, rpmDraft.value)
+  if (unit.value === 'rpm' && calibrationAvailable.value && rpmDraft.value) {
+    return validateRpmDraft(draft.value, rpmDraft.value, calMinRpm.value, calMaxRpm.value)
   }
   return validateFanConfig(draft.value)
 })
@@ -333,6 +349,7 @@ const dominantLabel = computed(() => {
 
 function switchUnit(next: SpeedUnit) {
   if (unit.value === next || !draft.value || !rpmDraft.value) return
+  if (next === 'rpm' && !calibrationAvailable.value) return
   if (next === 'pwm') {
     draft.value = syncPwmFromRpmView(draft.value, rpmDraft.value, calPoints.value)
     customTestPwm.value = rpmToPwm(customTestRpm.value, calPoints.value)
@@ -367,9 +384,17 @@ async function loadConfig() {
     originalRpm.value = cloneRpmView(rv)
     rpmDraft.value = cloneRpmView(rv)
     meta.value = m
-    if (cal?.points?.length) {
+    if (cal) {
       calibration.value = cal
     }
+    if (!cal?.available) {
+      unit.value = 'pwm'
+      showCalibration.value = false
+    } else if (!unitInitialized) {
+      unit.value = 'rpm'
+      customTestRpm.value = Math.min(cal.max_rpm, Math.max(cal.min_rpm, 1500))
+    }
+    unitInitialized = true
     if (tSt) {
       setFanTestStatus(tSt)
     }
@@ -572,6 +597,17 @@ function runPresetRpmTest(rpm: number) {
   })
 }
 
+function runPresetPwmTest(pwm: number) {
+  customTestPwm.value = pwm
+  if (calibrationAvailable.value) {
+    customTestRpm.value = pwmToRpm(pwm, calPoints.value)
+  }
+  void runSpeedTest({
+    pwm,
+    label: `快捷档位 PWM ${pwm}`,
+  })
+}
+
 async function handleStopTest() {
   if (testBusy.value) return
   testBusy.value = true
@@ -651,10 +687,9 @@ async function handleSave(forceOverwrite = false) {
         const logRes = await fetchFanLogs(50, res.log_cursor)
         if (logRes.available && logRes.lines.length > 0) {
           reload.value.lines = logRes.lines
-          const hb = parseHostBackupLog(logRes.lines)
-          if (hb) {
-            reload.value.hostBackup = hb
-            hostBackup.value = hb
+          if (logRes.host_backup) {
+            reload.value.hostBackup = logRes.host_backup
+            hostBackup.value = logRes.host_backup
           }
           reload.value.status = 'confirmed'
           reload.value.confirmSource = 'log'
@@ -718,7 +753,7 @@ onMounted(() => {
   }, 500)
 
   stopLogSub = onFanLogAppend((evt) => {
-    const hb = parseHostBackupLog(evt.lines)
+    const hb = evt.host_backup ?? null
     if (hb) {
       hostBackup.value = hb
     }
@@ -825,6 +860,8 @@ onUnmounted(() => {
             <div class="qb-seg" role="group" aria-label="调速单位">
               <button
                 type="button"
+                :disabled="!calibrationAvailable"
+                :title="calibrationAvailable ? '按校准后的转速 (RPM) 编辑' : '当前机型未配置风扇校准表，可通过 Q8528_FAN_CALIBRATION 配置'"
                 :class="{ 'is-active': unit === 'rpm' }"
                 @click="switchUnit('rpm')"
               >
@@ -846,12 +883,17 @@ onUnmounted(() => {
             :class="testDrawerOpen || activeFanTest.active ? 'qb-btn-purple' : ''"
             @click="testDrawerOpen = !testDrawerOpen"
           >
-            {{ activeFanTest.active ? `● 试速中 ${activeFanTest.target_rpm} RPM` : '▶ 听噪试速' }}
+            {{
+              activeFanTest.active
+                ? `● 试速中 ${activeFanTest.target_rpm ? `${activeFanTest.target_rpm} RPM` : `PWM ${activeFanTest.target_pwm}`}`
+                : '▶ 听噪试速'
+            }}
           </button>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
           <span
+            v-if="hostBackupBadge"
             class="qb-tag"
             :class="hostBackupBadge.cls"
             :title="hostBackup.line || hostBackup.message"
@@ -912,7 +954,15 @@ onUnmounted(() => {
                 </span>
               </div>
               <div class="qb-mono tabular-nums flex flex-wrap gap-x-3 gap-y-0.5 text-[11.5px] text-[var(--qb-text-2)]">
-                <span>目标 {{ activeFanTest.target_rpm }} RPM (PWM {{ activeFanTest.target_pwm }} · {{ pwmToPercent(activeFanTest.target_pwm ?? 0) }}%)</span>
+                <span>
+                  目标
+                  <template v-if="activeFanTest.target_rpm">
+                    {{ activeFanTest.target_rpm }} RPM (PWM {{ activeFanTest.target_pwm }} · {{ pwmToPercent(activeFanTest.target_pwm ?? 0) }}%)
+                  </template>
+                  <template v-else>
+                    PWM {{ activeFanTest.target_pwm }} ({{ pwmToPercent(activeFanTest.target_pwm ?? 0) }}%)
+                  </template>
+                </span>
                 <span>实测 {{ latest?.fan.rpm ?? '--' }} RPM (PWM {{ latest?.fan.pwm ?? '--' }})</span>
               </div>
             </div>
@@ -961,24 +1011,24 @@ onUnmounted(() => {
         </div>
 
         <div class="flex flex-wrap items-center gap-2.5">
-          <template v-if="unit === 'rpm'">
-            <span class="qb-mono tabular-nums text-[11px] text-[var(--qb-text-3)]">{{ MIN_TARGET_RPM }}</span>
+          <template v-if="unit === 'rpm' && calibrationAvailable">
+            <span class="qb-mono tabular-nums text-[11px] text-[var(--qb-text-3)]">{{ calMinRpm }}</span>
             <input
               v-model.number="customTestRpm"
               type="range"
-              :min="MIN_TARGET_RPM"
-              :max="MAX_TARGET_RPM"
+              :min="calMinRpm"
+              :max="calMaxRpm"
               step="10"
               aria-label="试速目标转速"
               :disabled="isReadOnly"
               class="qb-range-purple h-1.5 min-w-[140px] flex-1"
             />
-            <span class="qb-mono tabular-nums text-[11px] text-[var(--qb-text-3)]">{{ MAX_TARGET_RPM }}</span>
+            <span class="qb-mono tabular-nums text-[11px] text-[var(--qb-text-3)]">{{ calMaxRpm }}</span>
             <input
               v-model.number="customTestRpm"
               type="number"
-              :min="MIN_TARGET_RPM"
-              :max="MAX_TARGET_RPM"
+              :min="calMinRpm"
+              :max="calMaxRpm"
               step="10"
               aria-label="试速目标转速数值"
               :disabled="isReadOnly"
@@ -1011,7 +1061,7 @@ onUnmounted(() => {
               class="qb-num-input"
             />
             <span class="qb-mono tabular-nums text-[11.5px] text-[var(--qb-text-2)]">
-              PWM ≈ {{ pwmToRpm(customTestPwm, calPoints) }} RPM
+              PWM ({{ pwmToPercent(customTestPwm) }}%)<template v-if="calibrationAvailable"> ≈ {{ pwmToRpm(customTestPwm, calPoints) }} RPM</template>
             </span>
           </template>
 
@@ -1028,25 +1078,41 @@ onUnmounted(() => {
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
             <span class="text-[var(--qb-text-3)]">快捷档位：</span>
-            <button
-              v-for="rpm in quickRpmPresets"
-              :key="rpm"
-              type="button"
-              :disabled="isReadOnly || testBusy"
-              class="qb-btn qb-btn-xs qb-mono tabular-nums"
-              :class="activeFanTest.active && activeFanTest.target_rpm === rpm ? 'qb-btn-purple' : ''"
-              @click="runPresetRpmTest(rpm)"
-            >
-              {{ rpm }}
-            </button>
+            <template v-if="unit === 'rpm' && calibrationAvailable">
+              <button
+                v-for="rpm in quickRpmPresets"
+                :key="rpm"
+                type="button"
+                :disabled="isReadOnly || testBusy"
+                class="qb-btn qb-btn-xs qb-mono tabular-nums"
+                :class="activeFanTest.active && activeFanTest.target_rpm === rpm ? 'qb-btn-purple' : ''"
+                @click="runPresetRpmTest(rpm)"
+              >
+                {{ rpm }}
+              </button>
+            </template>
+            <template v-else>
+              <button
+                v-for="pwm in quickPwmPresets"
+                :key="pwm"
+                type="button"
+                :disabled="isReadOnly || testBusy"
+                class="qb-btn qb-btn-xs qb-mono tabular-nums"
+                :class="activeFanTest.active && activeFanTest.target_pwm === pwm ? 'qb-btn-purple' : ''"
+                @click="runPresetPwmTest(pwm)"
+              >
+                PWM {{ pwm }}
+              </button>
+            </template>
           </div>
 
           <button
+            v-if="calibrationAvailable"
             type="button"
             class="qb-btn qb-btn-xs"
             @click="showCalibration = !showCalibration"
           >
-            {{ showCalibration ? '收起校准图' : '查看 TS-466C 实测换算曲线' }}
+            {{ showCalibration ? '收起校准图' : `查看 ${calibration.profile_name || '实测换算曲线'}` }}
           </button>
         </div>
 
@@ -1198,11 +1264,11 @@ onUnmounted(() => {
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <span class="qb-tag qb-tag-accent qb-mono tabular-nums">
-                <template v-if="unit === 'rpm'">
+                <template v-if="unit === 'rpm' && calibrationAvailable">
                   {{ rpmDraft.fixed_rpm }} RPM · PWM {{ effectiveDraft.fixed_pwm }} ({{ pwmToPercent(effectiveDraft.fixed_pwm) }}%)
                 </template>
                 <template v-else>
-                  PWM {{ draft.fixed_pwm }} ({{ pwmToPercent(draft.fixed_pwm) }}%) ≈ {{ pwmToRpm(draft.fixed_pwm, calPoints) }} RPM
+                  PWM {{ draft.fixed_pwm }} ({{ pwmToPercent(draft.fixed_pwm) }}%)<template v-if="calibrationAvailable"> ≈ {{ pwmToRpm(draft.fixed_pwm, calPoints) }} RPM</template>
                 </template>
               </span>
               <button
@@ -1220,24 +1286,24 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div v-if="unit === 'rpm'" class="flex flex-wrap items-center gap-2.5">
-            <span class="qb-mono tabular-nums text-[11px] text-[var(--qb-text-3)]">{{ MIN_TARGET_RPM }} RPM</span>
+          <div v-if="unit === 'rpm' && calibrationAvailable" class="flex flex-wrap items-center gap-2.5">
+            <span class="qb-mono tabular-nums text-[11px] text-[var(--qb-text-3)]">{{ calMinRpm }} RPM</span>
             <input
               v-model.number="rpmDraft.fixed_rpm"
               type="range"
-              :min="MIN_TARGET_RPM"
-              :max="MAX_TARGET_RPM"
+              :min="calMinRpm"
+              :max="calMaxRpm"
               step="10"
               aria-label="固定转速滑块"
               :disabled="isReadOnly"
               class="qb-range h-1.5 min-w-[140px] flex-1"
             />
-            <span class="qb-mono tabular-nums text-[11px] text-[var(--qb-text-3)]">{{ MAX_TARGET_RPM }} RPM</span>
+            <span class="qb-mono tabular-nums text-[11px] text-[var(--qb-text-3)]">{{ calMaxRpm }} RPM</span>
             <input
               v-model.number="rpmDraft.fixed_rpm"
               type="number"
-              :min="MIN_TARGET_RPM"
-              :max="MAX_TARGET_RPM"
+              :min="calMinRpm"
+              :max="calMaxRpm"
               step="10"
               aria-label="固定转速数值"
               :disabled="isReadOnly"
@@ -1383,10 +1449,15 @@ onUnmounted(() => {
             <div v-if="evalSummary" class="qb-mono tabular-nums text-[11.5px] text-[var(--qb-text-2)]">
               综合预测：
               <strong style="color: var(--qb-emerald)">
-                {{ pwmToRpm(evalSummary.targetPWM, calPoints) }} RPM
+                <template v-if="calibrationAvailable">
+                  {{ pwmToRpm(evalSummary.targetPWM, calPoints) }} RPM
+                </template>
+                <template v-else>
+                  PWM {{ evalSummary.targetPWM }} ({{ pwmToPercent(evalSummary.targetPWM) }}%)
+                </template>
               </strong>
               <span>
-                (PWM {{ evalSummary.targetPWM }} · {{ dominantLabel ? `${dominantLabel} 主导` : '安全下限' }})
+                (<template v-if="calibrationAvailable">PWM {{ evalSummary.targetPWM }} · </template>{{ dominantLabel ? `${dominantLabel} 主导` : '安全下限' }})
               </span>
             </div>
           </div>
@@ -1453,8 +1524,8 @@ onUnmounted(() => {
                       <input
                         v-model.number="pt.rpm"
                         type="number"
-                        :min="MIN_TARGET_RPM"
-                        :max="MAX_TARGET_RPM"
+                        :min="calMinRpm"
+                        :max="calMaxRpm"
                         step="10"
                         :aria-label="`第 ${idx + 1} 点转速`"
                         :disabled="isReadOnly"
@@ -1464,7 +1535,7 @@ onUnmounted(() => {
                     <td class="!px-1 !py-1.5 text-right whitespace-nowrap">
                       <button
                         type="button"
-                        :disabled="isReadOnly || testBusy || pt.rpm < MIN_TARGET_RPM || pt.rpm > MAX_TARGET_RPM"
+                        :disabled="isReadOnly || testBusy || pt.rpm < calMinRpm || pt.rpm > calMaxRpm"
                         class="qb-btn qb-btn-xs qb-btn-purple mr-1"
                         :title="`试听 ${pt.rpm} RPM`"
                         @click="runSpeedTest({ rpm: pt.rpm, label: `${activeChannelMeta.shortLabel} ${pt.temp}°C 节点` })"
@@ -1566,10 +1637,10 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <!-- Collapsible TS-466C 9-Point Empirical Calibration Plot -->
-      <section v-if="showCalibration" class="qb-panel">
+      <!-- Collapsible Empirical Calibration Plot -->
+      <section v-if="showCalibration && calibrationAvailable" class="qb-panel">
         <div class="qb-panel-head">
-          <h3 class="qb-panel-title">TS-466C 实测 PWM ↔ RPM 换算曲线</h3>
+          <h3 class="qb-panel-title">{{ calibration.profile_name || '实测 PWM ↔ RPM 换算曲线' }}</h3>
           <button type="button" class="qb-btn qb-btn-xs" @click="showCalibration = false">
             收起
           </button>
@@ -1579,20 +1650,27 @@ onUnmounted(() => {
             :viewBox="`0 0 ${CAL_W} ${CAL_H}`"
             class="block h-auto w-full"
             role="img"
-            aria-label="TS-466C PWM 与转速实测换算曲线"
+            :aria-label="`${calibration.profile_name || '风扇'} PWM 与转速实测换算曲线`"
           >
             <rect
+              v-if="hasNonMonotonicZone"
               :x="CAL_PAD.left"
               :y="CAL_PAD.top"
-              :width="calX(76) - CAL_PAD.left"
+              :width="Math.max(0, calX(calibration.min_pwm) - CAL_PAD.left)"
               :height="CAL_PH"
               fill="var(--qb-rose)"
               fill-opacity="0.10"
             />
-            <text :x="CAL_PAD.left + 4" :y="CAL_PAD.top + 11" font-size="9" fill="var(--qb-rose)">
+            <text
+              v-if="hasNonMonotonicZone"
+              :x="CAL_PAD.left + 4"
+              :y="CAL_PAD.top + 11"
+              font-size="9"
+              fill="var(--qb-rose)"
+            >
               非单调回弹区
             </text>
-            <g v-for="r in [700, 1300, 1900, 2500]" :key="'cr-' + r">
+            <g v-for="r in calYTicks" :key="'cr-' + r">
               <line
                 :x1="CAL_PAD.left"
                 :y1="calY(r)"
@@ -1642,7 +1720,7 @@ onUnmounted(() => {
               :cx="calX(pt.pwm)"
               :cy="calY(pt.rpm)"
               r="3.2"
-              :fill="pt.pwm < 76 ? 'var(--qb-rose)' : 'var(--qb-accent)'"
+              :fill="pt.pwm < calibration.min_pwm ? 'var(--qb-rose)' : 'var(--qb-accent)'"
             />
           </svg>
 
@@ -1651,7 +1729,7 @@ onUnmounted(() => {
               v-for="pt in rawCalPoints"
               :key="'cb-' + pt.pwm"
               class="qb-badge-xs"
-              :style="pt.pwm < 76 ? { color: 'var(--qb-rose)', borderColor: 'var(--qb-rose-border)' } : {}"
+              :style="pt.pwm < calibration.min_pwm ? { color: 'var(--qb-rose)', borderColor: 'var(--qb-rose-border)' } : {}"
             >
               PWM {{ pt.pwm }} → {{ pt.rpm }}
             </span>
@@ -1664,7 +1742,7 @@ onUnmounted(() => {
         <!-- 1. Safety Bounds -->
         <div class="qb-ribbon-cell">
           <h3 class="qb-panel-title">安全边界</h3>
-          <div v-if="unit === 'rpm'" class="flex flex-col gap-2.5 text-xs">
+          <div v-if="unit === 'rpm' && calibrationAvailable" class="flex flex-col gap-2.5 text-xs">
             <label class="flex items-center justify-between gap-2">
               <div>
                 <div class="font-medium text-[var(--qb-text-1)]">最低转速 (RPM)</div>
@@ -1675,8 +1753,8 @@ onUnmounted(() => {
               <input
                 v-model.number="rpmDraft.min_rpm"
                 type="number"
-                :min="MIN_TARGET_RPM"
-                :max="MAX_TARGET_RPM"
+                :min="calMinRpm"
+                :max="calMaxRpm"
                 step="10"
                 :disabled="isReadOnly"
                 class="qb-num-input w-[76px]"
@@ -1696,8 +1774,8 @@ onUnmounted(() => {
               <input
                 v-model.number="rpmDraft.max_rpm"
                 type="number"
-                :min="MIN_TARGET_RPM"
-                :max="MAX_TARGET_RPM"
+                :min="calMinRpm"
+                :max="calMaxRpm"
                 step="10"
                 :disabled="isReadOnly"
                 class="qb-num-input w-[76px]"
@@ -1713,7 +1791,7 @@ onUnmounted(() => {
               <div>
                 <div class="font-medium text-[var(--qb-text-1)]">MIN_PWM</div>
                 <div class="qb-mono tabular-nums text-[11px] text-[var(--qb-text-3)]">
-                  约 {{ pwmToRpm(draft.min_pwm, calPoints) }} RPM
+                  {{ pwmToPercent(draft.min_pwm) }}%<template v-if="calibrationAvailable"> · 约 {{ pwmToRpm(draft.min_pwm, calPoints) }} RPM</template>
                 </div>
               </div>
               <input
@@ -1733,7 +1811,7 @@ onUnmounted(() => {
               <div>
                 <div class="font-medium text-[var(--qb-text-1)]">MAX_PWM</div>
                 <div class="qb-mono tabular-nums text-[11px] text-[var(--qb-text-3)]">
-                  约 {{ pwmToRpm(draft.max_pwm, calPoints) }} RPM
+                  {{ pwmToPercent(draft.max_pwm) }}%<template v-if="calibrationAvailable"> · 约 {{ pwmToRpm(draft.max_pwm, calPoints) }} RPM</template>
                 </div>
               </div>
               <input

@@ -15,7 +15,16 @@ const props = withDefaults(
 const { latest } = useTelemetry()
 const { fanWritable, isMock } = useSystemInfo()
 
-const fanFault = computed(() => latest.value?.fan.fault === true)
+const faultyFans = computed(() => {
+  const fans = latest.value?.fans ?? []
+  const list = fans.filter((f) => f.fault === true)
+  if (list.length > 0) return list
+  if (latest.value?.fan.fault === true) {
+    return [{ id: 'fan1', label: '机箱风扇', rpm: latest.value.fan.rpm }]
+  }
+  return []
+})
+const fanFault = computed(() => faultyFans.value.length > 0)
 const throttleCount = computed(() => latest.value?.cpu.package_throttle_count ?? 0)
 </script>
 
@@ -28,8 +37,10 @@ const throttleCount = computed(() => latest.value?.cpu.package_throttle_count ??
       <div class="flex items-center gap-2">
         <span aria-hidden="true">▲</span>
         <span>
-          风扇故障告警（<code>fan1_fault = 1</code>）：EC 报告机箱风扇异常或停转，当前转速
-          <strong class="qb-mono tabular-nums">{{ latest?.fan.rpm ?? 0 }} RPM</strong>，请立即检查供电与风道。
+          风扇故障告警（<code>{{ faultyFans.map((f) => `${f.id}_fault=1`).join(', ') }}</code>）：EC 报告风扇异常或停转，当前转速
+          <strong class="qb-mono tabular-nums">
+            {{ faultyFans.map((f) => `${f.id}: ${f.rpm ?? 0} RPM`).join(' · ') }}
+          </strong>，请立即检查供电与风道。
         </span>
       </div>
     </div>

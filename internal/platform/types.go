@@ -8,8 +8,28 @@ type TelemetrySnapshot struct {
 	TS           int64           `json:"ts"`
 	Temperatures Temperatures    `json:"temperatures"`
 	Fan          FanTelemetry    `json:"fan"`
+	Fans         []FanChannel    `json:"fans,omitempty"`
 	CPU          CPUTelemetry    `json:"cpu"`
 	System       SystemTelemetry `json:"system"`
+}
+
+// ECTempChannel represents a single dynamically discovered qnap8528 EC temperature sensor.
+type ECTempChannel struct {
+	ID    string  `json:"id"`
+	Label string  `json:"label"`
+	TempC float64 `json:"temp_c"`
+}
+
+// FanChannel represents a single dynamically discovered qnap8528 fan channel.
+type FanChannel struct {
+	ID          string   `json:"id"`
+	Label       string   `json:"label"`
+	RPM         *int     `json:"rpm"`
+	PWM         *int     `json:"pwm,omitempty"`
+	PWMPercent  *float64 `json:"pwm_percent,omitempty"`
+	PWMEnable   *int     `json:"pwm_enable,omitempty"`
+	ControlMode string   `json:"control_mode,omitempty"`
+	Fault       *bool    `json:"fault,omitempty"`
 }
 
 // SystemTelemetry holds host-wide CPU utilization, memory usage, and physical disk I/O throughput.
@@ -23,18 +43,18 @@ type SystemTelemetry struct {
 }
 
 // Temperatures holds all temperature channels in degrees Celsius.
-// HDDMax and NVMeMax are reserved for Phase 2 low-frequency disk polling.
 type Temperatures struct {
-	CPUPkg   *float64  `json:"cpu_pkg"`
-	CPUCores []float64 `json:"cpu_cores"`
-	CPUMax   *float64  `json:"cpu_max"`
-	Sys      *float64  `json:"sys"`
-	Case     *float64  `json:"case"`
-	HDDMax   *float64  `json:"hdd_max"`
-	NVMeMax  *float64  `json:"nvme_max"`
+	CPUPkg   *float64        `json:"cpu_pkg"`
+	CPUCores []float64       `json:"cpu_cores"`
+	CPUMax   *float64        `json:"cpu_max"`
+	Sys      *float64        `json:"sys"`
+	Case     *float64        `json:"case"`
+	ECTemps  []ECTempChannel `json:"ec_temps,omitempty"`
+	HDDMax   *float64        `json:"hdd_max"`
+	NVMeMax  *float64        `json:"nvme_max"`
 }
 
-// FanTelemetry holds qnap8528 hwmon fan and PWM state (strictly read-only).
+// FanTelemetry holds primary qnap8528 hwmon fan and PWM state (strictly read-only).
 type FanTelemetry struct {
 	RPM         *int     `json:"rpm"`
 	PWM         *int     `json:"pwm"`
@@ -51,11 +71,15 @@ type CPUTelemetry struct {
 
 // SensorCapabilities reports dynamically probed hardware nodes.
 type SensorCapabilities struct {
-	CoretempDetected       bool `json:"coretemp_detected"`
-	Qnap8528HwmonDetected  bool `json:"qnap8528_hwmon_detected"`
-	FanFaultSupported      bool `json:"fan_fault_supported"`
-	PWMEnableSupported     bool `json:"pwm_enable_supported"`
-	ThrottleCountSupported bool `json:"throttle_count_supported"`
+	CoretempDetected       bool   `json:"coretemp_detected"`
+	CPUSensorDriver        string `json:"cpu_sensor_driver,omitempty"`
+	CPUCoreCount           int    `json:"cpu_core_count,omitempty"`
+	Qnap8528HwmonDetected  bool   `json:"qnap8528_hwmon_detected"`
+	FanCount               int    `json:"fan_count,omitempty"`
+	ECTempCount            int    `json:"ec_temp_count,omitempty"`
+	FanFaultSupported      bool   `json:"fan_fault_supported"`
+	PWMEnableSupported     bool   `json:"pwm_enable_supported"`
+	ThrottleCountSupported bool   `json:"throttle_count_supported"`
 }
 
 // HardwareProvider abstracts read-only sensor telemetry collection

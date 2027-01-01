@@ -16,6 +16,7 @@ type Config struct {
 	LedsRoot         string
 	FanConf          string
 	FanLog           string
+	FanCalibration   string
 	PollInterval     time.Duration
 	HistoryWindow    time.Duration
 	DiskPollInterval time.Duration
@@ -35,6 +36,7 @@ func Load(args []string) (Config, error) {
 		LedsRoot:         envStr("Q8528_LEDS_ROOT", "/host/leds"),
 		FanConf:          envStr("Q8528_FAN_CONF", "/host/config/fan.conf"),
 		FanLog:           envStr("Q8528_FAN_LOG", "/host/tmp/qnap8528_fan.log"),
+		FanCalibration:   envStr("Q8528_FAN_CALIBRATION", ""),
 		PollInterval:     envDuration("Q8528_POLL_INTERVAL", 2*time.Second),
 		HistoryWindow:    envDuration("Q8528_HISTORY_WINDOW", 15*time.Minute),
 		DiskPollInterval: envDuration("Q8528_DISK_POLL_INTERVAL", 60*time.Second),
@@ -51,6 +53,7 @@ func Load(args []string) (Config, error) {
 	fs.StringVar(&cfg.LedsRoot, "leds-root", cfg.LedsRoot, "Mounted writable qnap8528 LEDs directory")
 	fs.StringVar(&cfg.FanConf, "fan-conf", cfg.FanConf, "Path to fan.conf")
 	fs.StringVar(&cfg.FanLog, "fan-log", cfg.FanLog, "Path to host fan_ctrl.sh log file")
+	fs.StringVar(&cfg.FanCalibration, "fan-calibration", cfg.FanCalibration, "Fan PWM:RPM calibration spec (auto, ts-466c, none, '76:900,...', or JSON file path)")
 	fs.DurationVar(&cfg.PollInterval, "poll-interval", cfg.PollInterval, "Telemetry polling interval")
 	fs.DurationVar(&cfg.HistoryWindow, "history-window", cfg.HistoryWindow, "In-memory telemetry retention window")
 	fs.DurationVar(&cfg.DiskPollInterval, "disk-poll-interval", cfg.DiskPollInterval, "Low-frequency disk temperature polling interval (>=60s)")

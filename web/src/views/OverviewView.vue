@@ -12,11 +12,11 @@ import {
   setFanTestStatus,
   useTelemetry,
 } from '../composables/useTelemetry'
-import { CHANNEL_DEFS, DEFAULT_CALIBRATION_POINTS, evalAllChannels, pwmToRpm } from '../utils/fanCurve'
+import { CHANNEL_DEFS, DEFAULT_CALIBRATION_POINTS, evalAllChannels, pwmToPercent, pwmToRpm } from '../utils/fanCurve'
 
 const router = useRouter()
 const { latest, history, disksSnapshot } = useTelemetry()
-const { fanWritable } = useSystemInfo()
+const { fanWritable, systemInfo } = useSystemInfo()
 
 const fanConfig = ref<FanConfigResponse | null>(null)
 const diskRefreshing = ref(false)
@@ -41,15 +41,26 @@ async function handleRefreshDisks() {
   }
 }
 
-async function handleQuickTest1500() {
+const calibrationAvailable = computed(() => Boolean(fanConfig.value?.calibration?.available))
+
+async function handleQuickTest() {
   if (!fanWritable.value || quickTestBusy.value) return
   quickTestBusy.value = true
   try {
-    const st = await startFanTest({
-      rpm: 1500,
-      duration_sec: 30,
-      label: '概览快捷 1500 RPM',
-    })
+    const st = calibrationAvailable.value
+      ? await startFanTest({
+          rpm: Math.min(
+            fanConfig.value?.calibration.max_rpm ?? 2500,
+            Math.max(fanConfig.value?.calibration.min_rpm ?? 900, 1500),
+          ),
+          duration_sec: 30,
+          label: '概览快捷试速',
+        })
+      : await startFanTest({
+          pwm: 140,
+          duration_sec: 30,
+          label: '概览快捷 PWM 140',
+        })
     setFanTestStatus(st)
     void router.push('/fan')
   } finally {
@@ -93,6 +104,28 @@ const dominantLabel = computed(() => {
   const key = evalSummary.value?.dominantChannel
   if (!key) return null
   return CHANNEL_DEFS.find((c) => c.key === key)?.label ?? key
+})
+
+const cpuDriverLabel = computed(() => systemInfo.value?.sensors.cpu_sensor_driver || 'CPU')
+
+const cpuCoresList = computed(() => latest.value?.temperatures.cpu_cores ?? [])
+
+const cpuCoreGridClass = computed(() => {
+  const n = cpuCoresList.value.length
+  if (n <= 2) return 'grid-cols-2'
+  if (n === 3) return 'grid-cols-3'
+  return 'grid-cols-4'
+})
+
+const allFans = computed(() => latest.value?.fans ?? [])
+const secondaryFans = computed(() => allFans.value.slice(1))
+const anyFanFault = computed(
+  () => latest.value?.fan.fault === true || allFans.value.some((f) => f.fault === true),
+)
+
+const extraEcTemps = computed(() => {
+  const list = latest.value?.temperatures.ec_temps ?? []
+  return list.filter((c) => c.id !== 'temp1' && c.id !== 'temp6')
 })
 
 const memSummary = computed(() => {
@@ -143,20 +176,32 @@ function fmtTemp(t: number | null | undefined): string {
       <!-- 1. Fan KPI -->
       <div class="qb-ribbon-cell">
         <div class="qb-cell-k">
-          <span>机箱风扇 · fan1</span>
+          <span>{{ allFans.length > 1 ? `机箱风扇 · ${allFans.length} 路` : '机箱风扇 · fan1' }}</span>
           <span
             class="qb-tag"
-            :class="latest?.fan.fault === true ? 'qb-tag-hot' : 'qb-tag-ok'"
+            :class="anyFanFault ? 'qb-tag-hot' : 'qb-tag-ok'"
           >
-            {{ latest?.fan.fault === true ? '▲ 故障' : '● 正常' }}
+            {{ anyFanFault ? '▲ 故障' : '● 正常' }}
           </span>
         </div>
 
-        <div>
-          <span class="qb-hero-num">
-            {{ latest?.fan.rpm !== null && latest?.fan.rpm !== undefined ? latest.fan.rpm.toLocaleString() : '--' }}
-          </span>
-          <span class="qb-hero-unit">RPM</span>
+        <div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+          <div>
+            <span class="qb-hero-num">
+              {{ latest?.fan.rpm !== null && latest?.fan.rpm !== undefined ? latest.fan.rpm.toLocaleString() : '--' }}
+            </span>
+            <span class="qb-hero-unit">RPM</span>
+          </div>
+          <div v-if="secondaryFans.length > 0" class="qb-mono tabular-nums flex flex-wrap gap-1.5 text-[11px]">
+            <span
+              v-for="f in secondaryFans"
+              :key="f.id"
+              class="qb-badge-xs"
+              :style="f.fault ? { color: 'var(--qb-rose)', borderColor: 'var(--qb-rose-border)' } : {}"
+            >
+              {{ f.id }} {{ f.rpm !== null && f.rpm !== undefined ? f.rpm : '--' }}
+            </span>
+          </div>
         </div>
 
         <div class="flex flex-col gap-1.5">
@@ -180,7 +225,7 @@ function fmtTemp(t: number | null | undefined): string {
       <!-- 2. CPU Package, Cores & Thermal Throttle -->
       <div class="qb-ribbon-cell">
         <div class="qb-cell-k">
-          <span>CPU 封装 · coretemp</span>
+          <span>CPU 封装 · {{ cpuDriverLabel }}</span>
           <span
             v-if="latest?.cpu.package_throttle_count !== null && latest?.cpu.package_throttle_count !== undefined"
             class="qb-tag"
@@ -202,21 +247,25 @@ function fmtTemp(t: number | null | undefined): string {
             <span class="qb-hero-unit">°C</span>
           </div>
           <span class="qb-mono tabular-nums text-[11px]" style="color: var(--qb-accent)">
-            最高核 {{ fmtTemp(latest?.temperatures.cpu_max) }}°C
+            {{ cpuCoresList.length > 0 ? `最高核 ${fmtTemp(latest?.temperatures.cpu_max)}°C` : `${cpuDriverLabel} 单通道` }}
           </span>
         </div>
 
-        <div class="grid grid-cols-4 gap-1.5 qb-mono tabular-nums">
+        <div v-if="cpuCoresList.length > 0" class="grid gap-1.5 qb-mono tabular-nums" :class="cpuCoreGridClass">
           <div
-            v-for="(core, idx) in (latest?.temperatures.cpu_cores.length ? latest.temperatures.cpu_cores.slice(0, 8) : [null, null, null, null])"
+            v-for="(core, idx) in cpuCoresList.slice(0, 8)"
             :key="idx"
             class="flex flex-col gap-0.5 rounded-[var(--qb-radius-xs)] border border-[var(--qb-border)] bg-[var(--qb-bg-subtle)] px-1.5 py-1"
           >
             <span class="text-[10px] text-[var(--qb-text-3)]">C{{ idx }}</span>
             <span class="text-[11px] font-semibold" :style="{ color: tempColor(core) }">
-              {{ core === null ? '--' : `${Math.round(core)}°` }}
+              {{ `${Math.round(core)}°` }}
             </span>
           </div>
+        </div>
+        <div v-else class="qb-sub-line qb-mono tabular-nums">
+          <span>封装 / Tdie 测温</span>
+          <span>{{ fmtTemp(latest?.temperatures.cpu_pkg) }}°C</span>
         </div>
       </div>
 
@@ -242,7 +291,12 @@ function fmtTemp(t: number | null | undefined): string {
           </div>
         </div>
 
-        <div class="qb-sub-line qb-mono tabular-nums">
+        <div v-if="extraEcTemps.length > 0" class="qb-sub-line qb-mono tabular-nums flex-wrap gap-x-2 gap-y-0.5">
+          <span v-for="ch in extraEcTemps.slice(0, 2)" :key="ch.id">
+            {{ ch.label }} {{ ch.temp_c.toFixed(1) }}°C
+          </span>
+        </div>
+        <div v-else class="qb-sub-line qb-mono tabular-nums">
           <span>HDD 峰 {{ fmtTemp(latest?.temperatures.hdd_max ?? disksSnapshot?.hdd_max) }}°C</span>
           <span>NVMe 峰 {{ fmtTemp(latest?.temperatures.nvme_max ?? disksSnapshot?.nvme_max) }}°C</span>
         </div>
@@ -285,7 +339,7 @@ function fmtTemp(t: number | null | undefined): string {
     <div class="overview-split">
       <!-- Left: 3-Lane Synchronized Single-Axis Telemetry Chart -->
       <div class="min-w-0">
-        <TrendChart :items="history" :min-rpm="fanConfig?.rpm_view.min_rpm ?? null" />
+        <TrendChart :items="history" :min-rpm="calibrationAvailable ? (fanConfig?.rpm_view.min_rpm ?? null) : null" />
       </div>
 
       <!-- Right: Storage Bay Temperature Table + Active Policy Summary -->
@@ -371,7 +425,7 @@ function fmtTemp(t: number | null | undefined): string {
           <div class="qb-panel-head">
             <div>
               <h2 class="qb-panel-title">当前温控策略摘要</h2>
-              <div class="qb-mono text-[11px] text-[var(--qb-text-3)]">/usr/local/qnap8528/fan.conf</div>
+              <div class="qb-mono text-[11px] text-[var(--qb-text-3)]">fan.conf · 宿主机热加载</div>
             </div>
             <span v-if="fanConfig" class="qb-tag qb-tag-accent qb-mono">
               {{ fanConfig.mode }}
@@ -383,13 +437,23 @@ function fmtTemp(t: number | null | undefined): string {
               <span class="text-[var(--qb-text-2)]">当前主导通道</span>
               <span class="qb-mono tabular-nums font-semibold" style="color: var(--qb-emerald)">
                 {{ dominantLabel ?? '下限保底' }} →
-                {{ evalSummary ? pwmToRpm(evalSummary.targetPWM, calPoints) : fanConfig.rpm_view.min_rpm }} RPM
+                <template v-if="calibrationAvailable">
+                  {{ evalSummary ? pwmToRpm(evalSummary.targetPWM, calPoints) : fanConfig.rpm_view.min_rpm }} RPM
+                </template>
+                <template v-else>
+                  PWM {{ evalSummary ? evalSummary.targetPWM : fanConfig.min_pwm }} ({{ pwmToPercent(evalSummary ? evalSummary.targetPWM : fanConfig.min_pwm) }}%)
+                </template>
               </span>
             </div>
             <div class="flex items-center justify-between gap-2">
-              <span class="text-[var(--qb-text-2)]">转速安全范围</span>
+              <span class="text-[var(--qb-text-2)]">{{ calibrationAvailable ? '转速安全范围' : 'PWM 安全范围' }}</span>
               <span class="qb-mono tabular-nums text-[var(--qb-text-1)]">
-                {{ fanConfig.rpm_view.min_rpm }} – {{ fanConfig.rpm_view.max_rpm }} RPM
+                <template v-if="calibrationAvailable">
+                  {{ fanConfig.rpm_view.min_rpm }} – {{ fanConfig.rpm_view.max_rpm }} RPM
+                </template>
+                <template v-else>
+                  {{ fanConfig.min_pwm }} – {{ fanConfig.max_pwm }} ({{ pwmToPercent(fanConfig.min_pwm) }}% – {{ pwmToPercent(fanConfig.max_pwm) }}%)
+                </template>
               </span>
             </div>
             <div class="flex items-center justify-between gap-2">
@@ -408,9 +472,15 @@ function fmtTemp(t: number | null | undefined): string {
                 type="button"
                 :disabled="quickTestBusy"
                 class="qb-btn qb-btn-sm qb-btn-purple flex-1"
-                @click="handleQuickTest1500"
+                @click="handleQuickTest"
               >
-                {{ quickTestBusy ? '启动中...' : '▶ 试速 1500 RPM' }}
+                {{
+                  quickTestBusy
+                    ? '启动中...'
+                    : calibrationAvailable
+                      ? '▶ 试速 1500 RPM'
+                      : '▶ 试速 PWM 140'
+                }}
               </button>
             </div>
           </div>

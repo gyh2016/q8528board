@@ -48,9 +48,16 @@ const PLOT_W = W - PAD.left - PAD.right
 const PLOT_H = H - PAD.top - PAD.bottom
 const TEMP_MIN = 20
 const TEMP_MAX = 105
-// In RPM view, plot from 700..2500 so the <900 floor & below-first-point baseline remain cleanly visible.
-const RPM_AXIS_MIN = 700
-const RPM_AXIS_MAX = MAX_TARGET_RPM
+
+const calMinRpm = computed(() =>
+  props.calibration.length >= 2 ? props.calibration[0].rpm : MIN_TARGET_RPM,
+)
+const calMaxRpm = computed(() =>
+  props.calibration.length >= 2 ? props.calibration[props.calibration.length - 1].rpm : MAX_TARGET_RPM,
+)
+// In RPM view, extend bottom slightly below calMinRpm so the floor & below-first-point baseline remain cleanly visible.
+const rpmAxisMin = computed(() => Math.max(0, calMinRpm.value - 200))
+const rpmAxisMax = computed(() => Math.max(rpmAxisMin.value + 400, calMaxRpm.value))
 
 const svgRef = ref<SVGSVGElement | null>(null)
 const dragIndex = ref<number | null>(null)
@@ -86,8 +93,10 @@ function xForTemp(t: number): number {
 
 function yForValue(v: number): number {
   if (props.unit === 'rpm') {
-    const clamped = Math.max(RPM_AXIS_MIN, Math.min(RPM_AXIS_MAX, v))
-    return PAD.top + PLOT_H - ((clamped - RPM_AXIS_MIN) / (RPM_AXIS_MAX - RPM_AXIS_MIN)) * PLOT_H
+    const low = rpmAxisMin.value
+    const high = rpmAxisMax.value
+    const clamped = Math.max(low, Math.min(high, v))
+    return PAD.top + PLOT_H - ((clamped - low) / (high - low)) * PLOT_H
   }
   const clamped = Math.max(0, Math.min(MAX_SAFE_PWM, v))
   return PAD.top + PLOT_H - (clamped / MAX_SAFE_PWM) * PLOT_H
@@ -101,22 +110,25 @@ function tempForX(x: number): number {
 function valueForY(y: number): number {
   const ratio = Math.max(0, Math.min(1, (PAD.top + PLOT_H - y) / PLOT_H))
   if (props.unit === 'rpm') {
-    const raw = RPM_AXIS_MIN + ratio * (RPM_AXIS_MAX - RPM_AXIS_MIN)
+    const raw = rpmAxisMin.value + ratio * (rpmAxisMax.value - rpmAxisMin.value)
     // Snap to 10 RPM steps when dragging for clean, easy-to-read targets
     const snapped = Math.round(raw / 10) * 10
-    return Math.max(MIN_TARGET_RPM, Math.min(MAX_TARGET_RPM, snapped))
+    return Math.max(calMinRpm.value, Math.min(calMaxRpm.value, snapped))
   }
   return Math.max(MIN_SAFE_PWM, Math.min(MAX_SAFE_PWM, Math.round(ratio * MAX_SAFE_PWM)))
 }
 
 const tempTicks = [20, 30, 40, 50, 60, 70, 80, 90, 100]
-const yTicks = computed(() =>
-  props.unit === 'rpm' ? [900, 1300, 1700, 2100, 2500] : [0, 40, 128, 192, 255],
-)
+const yTicks = computed(() => {
+  if (props.unit !== 'rpm') return [0, 40, 128, 192, 255]
+  const low = calMinRpm.value
+  const high = calMaxRpm.value
+  return [0, 1, 2, 3, 4].map((i) => Math.round((low + ((high - low) * i) / 4) / 10) * 10)
+})
 
 const clampLow = computed(() => (props.unit === 'rpm' ? props.minRpm : props.minPwm))
 const clampHigh = computed(() => (props.unit === 'rpm' ? props.maxRpm : props.maxPwm))
-const forbiddenLineValue = computed(() => (props.unit === 'rpm' ? MIN_TARGET_RPM : MIN_SAFE_PWM))
+const forbiddenLineValue = computed(() => (props.unit === 'rpm' ? calMinRpm.value : MIN_SAFE_PWM))
 
 const activeCurvePolyline = computed(() => {
   const nodes = displayNodes.value
@@ -143,7 +155,7 @@ const liveDot = computed(() => {
   const val =
     props.unit === 'rpm'
       ? liveEvalPwm.value <= 0
-        ? RPM_AXIS_MIN
+        ? rpmAxisMin.value
         : liveEvalRpm.value
       : liveEvalPwm.value
   return {

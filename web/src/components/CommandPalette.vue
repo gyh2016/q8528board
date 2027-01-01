@@ -75,22 +75,25 @@ const commands = computed<PaletteItem[]>(() => {
   }
 
   if (fanWritable.value) {
-    for (const rpm of [1500, 2100]) {
+    for (const preset of [
+      { pwm: 140, pct: 55 },
+      { pwm: 200, pct: 78 },
+    ]) {
       items.push({
-        id: `test-${rpm}`,
-        label: `启动临时听噪试速：${rpm} RPM (30s)`,
+        id: `test-pwm-${preset.pwm}`,
+        label: `启动临时听噪试速：PWM ${preset.pwm} (${preset.pct}% · 30s)`,
         hint: 'TEST',
-        keywords: `试速 听噪 风扇 rpm fan test ${rpm}`,
+        keywords: `试速 听噪 风扇 pwm rpm fan test ${preset.pwm} ${preset.pct}`,
         run: async () => {
           void router.push('/fan')
           try {
             const st = await startFanTest({
-              rpm,
+              pwm: preset.pwm,
               duration_sec: 30,
-              label: `命令面板 ${rpm} RPM`,
+              label: `命令面板 PWM ${preset.pwm}`,
             })
             setFanTestStatus(st)
-            emit('notify', `开始临时试速 ${rpm} RPM`)
+            emit('notify', `开始临时试速 PWM ${preset.pwm}`)
           } catch (err) {
             emit('notify', err instanceof Error ? err.message : '启动临时试速失败')
           }

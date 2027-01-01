@@ -44,6 +44,9 @@ export interface CalibrationPoint {
 }
 
 export interface CalibrationInfo {
+  available: boolean
+  source: 'preset_ts466c' | 'custom' | 'none' | string
+  profile_name?: string
   min_rpm: number
   max_rpm: number
   min_pwm: number
@@ -113,6 +116,7 @@ export type HostBackupSyncCode =
 export interface HostBackupStatus {
   status: HostBackupSyncCode
   ok: boolean
+  target?: string
   message: string
   line?: string
 }
@@ -134,12 +138,30 @@ export interface SaveFanConfigResponse {
   rpm_view: FanConfigRPMView
 }
 
+export interface ECTempChannel {
+  id: string
+  label: string
+  temp_c: number
+}
+
+export interface FanChannel {
+  id: string
+  label: string
+  rpm: number | null
+  pwm?: number | null
+  pwm_percent?: number | null
+  pwm_enable?: number | null
+  control_mode?: 'host_script' | 'ec_auto' | 'unknown'
+  fault?: boolean | null
+}
+
 export interface Temperatures {
   cpu_pkg: number | null
   cpu_cores: number[]
   cpu_max: number | null
   sys: number | null
   case: number | null
+  ec_temps?: ECTempChannel[]
   hdd_max: number | null
   nvme_max: number | null
 }
@@ -170,6 +192,7 @@ export interface TelemetrySnapshot {
   ts: number
   temperatures: Temperatures
   fan: FanTelemetry
+  fans?: FanChannel[]
   cpu: CPUTelemetry
   system?: SystemTelemetry
 }
@@ -191,17 +214,28 @@ export interface SystemModules {
 
 export interface SensorCapabilities {
   coretemp_detected: boolean
+  cpu_sensor_driver?: string
+  cpu_core_count?: number
   qnap8528_hwmon_detected: boolean
+  fan_count?: number
+  ec_temp_count?: number
   fan_fault_supported: boolean
   pwm_enable_supported: boolean
   throttle_count_supported: boolean
   fan_log_readable: boolean
 }
 
+export interface DeviceSummary {
+  model: string
+  mainboard_model?: string
+  backplane_model?: string
+}
+
 export interface SystemInfo {
   app: string
   version: string
   mode: 'live' | 'mock' | string
+  device?: DeviceSummary
   poll_interval_ms: number
   history_window_sec: number
   modules: SystemModules
@@ -212,6 +246,7 @@ export interface FanLogsResponse {
   available: boolean
   offset: number
   lines: string[]
+  host_backup?: HostBackupStatus
 }
 
 export interface FanConfigUpdatedEvent {
@@ -222,6 +257,7 @@ export interface FanConfigUpdatedEvent {
 export interface FanLogAppendEvent {
   offset: number
   lines: string[]
+  host_backup?: HostBackupStatus
 }
 
 export interface ApiErrorPayload {

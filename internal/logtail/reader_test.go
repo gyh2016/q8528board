@@ -55,12 +55,14 @@ func TestParseHostBackupStatus(t *testing.T) {
 		lines      []string
 		wantStatus string
 		wantOK     bool
+		wantTarget string
 	}{
 		{
-			name:       "synced",
-			lines:      []string{"2026-12-31 00:10:00 Loaded fan.conf", "2026-12-31 00:10:00 Synced fan.conf to /volume1/Backup/qnap8528/fan.conf"},
+			name:       "synced custom volume path",
+			lines:      []string{"2026-12-31 00:10:00 Loaded fan.conf", "2026-12-31 00:10:00 Synced fan.conf to /volume2/custom/qnap8528/fan.conf"},
 			wantStatus: BackupStatusSynced,
 			wantOK:     true,
+			wantTarget: "/volume2/custom/qnap8528/fan.conf",
 		},
 		{
 			name:       "skipped identical is normal OK",
@@ -69,25 +71,28 @@ func TestParseHostBackupStatus(t *testing.T) {
 			wantOK:     true,
 		},
 		{
-			name:       "missing backup dir warning",
-			lines:      []string{"2026-12-31 00:12:00 WARN: Backup dir /volume1/Backup/qnap8528 missing, skipped sync"},
+			name:       "missing backup dir warning extracts custom dir",
+			lines:      []string{"2026-12-31 00:12:00 WARN: Backup dir /volume3/bak missing, skipped sync"},
 			wantStatus: BackupStatusWarnDirMissing,
 			wantOK:     false,
+			wantTarget: "/volume3/bak",
 		},
 		{
-			name:       "copy failed warning",
-			lines:      []string{"2026-12-31 00:13:00 WARN: Failed to sync fan.conf to /volume1/Backup/qnap8528/fan.conf"},
+			name:       "copy failed warning extracts path",
+			lines:      []string{"2026-12-31 00:13:00 WARN: Failed to sync fan.conf to /volume2/bak/fan.conf"},
 			wantStatus: BackupStatusWarnSyncFailed,
 			wantOK:     false,
+			wantTarget: "/volume2/bak/fan.conf",
 		},
 		{
 			name:       "uses newest matching line",
 			lines:      []string{"WARN: Failed to sync fan.conf to /volume1/Backup/qnap8528/fan.conf", "Synced fan.conf to /volume1/Backup/qnap8528/fan.conf"},
 			wantStatus: BackupStatusSynced,
 			wantOK:     true,
+			wantTarget: "/volume1/Backup/qnap8528/fan.conf",
 		},
 		{
-			name:       "no matching lines",
+			name:       "no matching lines returns empty unknown",
 			lines:      []string{"Loaded fan.conf"},
 			wantStatus: BackupStatusUnknown,
 			wantOK:     true,
@@ -97,8 +102,11 @@ func TestParseHostBackupStatus(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			got := ParseHostBackupStatus(tc.lines)
-			if got.Status != tc.wantStatus || got.OK != tc.wantOK {
-				t.Fatalf("got %+v, want status=%s ok=%v", got, tc.wantStatus, tc.wantOK)
+			if got.Status != tc.wantStatus || got.OK != tc.wantOK || got.Target != tc.wantTarget {
+				t.Fatalf("got %+v, want status=%s ok=%v target=%q", got, tc.wantStatus, tc.wantOK, tc.wantTarget)
+			}
+			if tc.wantStatus == BackupStatusUnknown && got.Message != "" {
+				t.Fatalf("expected empty message for unknown backup status, got %q", got.Message)
 			}
 		})
 	}

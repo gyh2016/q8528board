@@ -16,8 +16,9 @@ type Enricher func(ctx context.Context, snap *platform.TelemetrySnapshot)
 
 // LogAppendEvent is broadcast over SSE when host fan_ctrl.sh writes new log lines.
 type LogAppendEvent struct {
-	Offset int64    `json:"offset"`
-	Lines  []string `json:"lines"`
+	Offset     int64                     `json:"offset"`
+	Lines      []string                  `json:"lines"`
+	HostBackup *logtail.HostBackupStatus `json:"host_backup,omitempty"`
 }
 
 // Collector periodically samples hardware telemetry into an in-memory ring buffer
@@ -118,8 +119,9 @@ func (c *Collector) checkFanLog() {
 
 	if len(res.Lines) > 0 {
 		c.hub.Broadcast("fan_log_append", LogAppendEvent{
-			Offset: res.Offset,
-			Lines:  res.Lines,
+			Offset:     res.Offset,
+			Lines:      res.Lines,
+			HostBackup: logtail.ParseHostBackupStatusOptional(res.Lines),
 		})
 	}
 }
